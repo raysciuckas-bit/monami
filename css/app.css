@@ -254,3 +254,4 @@ table { border-spacing:0; width:100%; }
 .card .stat-card .stat-value { font-size:22px; }
 .card .stat-card .stat-label { font-size:12px; }
 .card .stat-card .stat-note { font-size:11px; margin-top:3px; }
+.data-table td.nw { white-space:nowrap; }

@@ -96,7 +96,7 @@ PAGES.leasing = () => {
   const rows = pipelineSpaces();
   const all = DB.all("properties");
   const brokers = [...new Set([...all.map(p => p.brokerName), ...DB.all("listings").map(l => l.brokerName)].filter(Boolean))].sort();
-  const types = [...new Set(all.map(p => p.type).filter(Boolean))].sort();
+  const types = PROP_TYPES;
   const states = [...new Set(all.map(p => p.state).filter(Boolean))].sort();
   const leaseCount = leaseSpaces(null).length, saleCount = saleSpaces().length;
   const vacantSF = rows.filter(s => !s.expiring).reduce((a, s) => a + (+s.u?.area || (s.u ? 0 : M.propertyStats(s.p).vacantArea) || 0), 0);

@@ -214,14 +214,49 @@ function filteredProperties() {
   if (fl.q) rows = rows.filter(p => [p.name, p.code, p.address, p.city].some(x => norm(x).includes(norm(fl.q))));
   return rows.sort((a, b) => (a.name || "").localeCompare(b.name || ""));
 }
+/* Property list views (Apex style): the same rows, different column sets. */
+const PROP_COLS = {
+  code: { h: "Code", cls: "nw", r: p => `<span style="font-weight:600">${esc(p.code || "—")}</span>` },
+  address: { h: "Address", r: p => `<span style="font-weight:600;display:inline-block;min-width:190px">${esc(p.address || p.name || "—")}</span>` },
+  city: { h: "City", cls: "nw", r: p => esc(p.city || "—") },
+  state: { h: "State", cls: "nw", r: p => esc(p.state || "—") },
+  zip: { h: "Zip", r: p => esc(p.zip || "—") },
+  type: { h: "Type", cls: "nw", r: p => esc(p.type || "—") },
+  units: { h: "Units", cls: "r", r: p => { const n = REL.unitsOf(p.id).length; return n ? num(n) : "—"; } },
+  area: { h: "Total Area (SF)", cls: "r", r: p => { const a = +p.totalArea || M.propertyStats(p).area; return a ? num(a) : "—"; } },
+  vacantArea: { h: "Vacant (SF)", cls: "r", r: p => { const s = M.propertyStats(p); return s.occupancy == null ? "—" : num(s.vacantArea); } },
+  occupancy: { h: "Occupancy", cls: "r", r: p => { const o = M.propertyStats(p).occupancy; return `<span style="${o != null && o < .7 ? "color:var(--bad);font-weight:700" : ""}">${pct(o)}</span>`; } },
+  am: { h: "Asset Mgr", cls: "nw", r: p => esc(REL.userName(p.assetManagerId)) },
+  pm: { h: "Property Mgr", cls: "nw", r: p => esc(REL.userName(p.propertyManagerId)) },
+  status: { h: "Status", cls: "nw", r: p => statusBadge(p.status) },
+  fund: { h: "Fund", cls: "nw", r: p => esc(REL.fundNames(p) || "—") },
+  entity: { h: "Entity", cls: "nw", r: p => esc(REL.entityOf(p)?.name || "—") },
+  rent: { h: "Monthly Rent", cls: "r", r: p => money(M.propertyStats(p).rent) },
+  purchasePrice: { h: "Purchase Price", cls: "r", r: p => p.purchasePrice ? money(p.purchasePrice) : "—" },
+  appraisedValue: { h: "Appraised Value", cls: "r", r: p => p.appraisedValue ? money(p.appraisedValue) : "—" },
+  appraisalDate: { h: "Appraisal Date", cls: "nw", r: p => fmtDate(p.appraisalDate) },
+  listing: { h: "Listing", cls: "nw", r: p => listingBadge(M.listingType(p)) || `<span class="hint">Not listed</span>` },
+  leasingRep: { h: "Leasing Rep", cls: "nw", r: p => esc(REL.userName(p.leasingRepId)) },
+  broker: { h: "Broker", cls: "nw", r: p => esc(p.brokerName || "—") },
+  brokerStart: { h: "Broker Start", cls: "nw", r: p => fmtDate(p.brokerStart) },
+  brokerExp: { h: "Broker Expiration", cls: "nw", r: p => p.brokerExpiration ? fmtDate(p.brokerExpiration) + (daysUntil(p.brokerExpiration) < 30 ? ` <span class="badge b-bad">${daysUntil(p.brokerExpiration) < 0 ? "Expired" : daysUntil(p.brokerExpiration) + "d"}</span>` : "") : "—" },
+  ar30: { h: "AR > 30", cls: "r", r: p => { const v = M.propertyStats(p).ar30; return `<span style="${v > 0 ? "color:var(--bad);font-weight:700" : ""}">${money(v)}</span>`; } },
+};
+const PROP_VIEWS = {
+  default: { label: "Default", cols: ["code", "address", "city", "state", "type", "units", "area", "occupancy", "am", "pm", "status"] },
+  financial: { label: "Financial", cols: ["code", "address", "city", "state", "type", "area", "rent", "purchasePrice", "appraisedValue", "appraisalDate", "fund", "entity", "status"] },
+  leasing: { label: "Leasing", cols: ["code", "address", "city", "state", "type", "area", "vacantArea", "occupancy", "listing", "leasingRep", "broker", "brokerStart", "brokerExp", "status"] },
+  all: { label: "All", cols: ["code", "address", "city", "state", "zip", "type", "units", "area", "vacantArea", "occupancy", "rent", "am", "pm", "fund", "entity", "purchasePrice", "appraisedValue", "appraisalDate", "listing", "leasingRep", "broker", "brokerExp", "status"] },
+};
 PAGES.properties = () => {
   const fl = F("properties"), rows = filteredProperties();
-  const types = [...new Set(DB.all("properties").map(p => p.type).filter(Boolean))].sort();
+  const view = PROP_VIEWS[state.propView] ? state.propView : "default";
+  const cols = [...PROP_VIEWS[view].cols]; if (state.showAR.properties && !cols.includes("ar30")) cols.splice(cols.length - 1, 0, "ar30");
   const chips = [["occBelow", "Occupancy below " + pct(fl.occBelow)], ["arOver30", "AR over 30 days"], ["vacant", "Has vacant space"], ["brokerExp", "Broker expiring within 30 days"], ["noAM", "No asset manager"], ["noEntity", "No entity"]].filter(c => fl[c[0]]);
   return `<div class="toolbar">
-      <input placeholder="Filter by name, code, city" value="${esc(fl.q || "")}" onchange="setF('properties','q',this.value)" style="padding:7px 10px;border:1px solid var(--line);border-radius:7px;font-size:13px">
+      <input placeholder="Filter by address, code, city" value="${esc(fl.q || "")}" onchange="setF('properties','q',this.value)">
       ${select(fundOptions(), fl.fund, "setF('properties','fund',this.value)", "All funds")}
-      ${select(types, fl.type, "setF('properties','type',this.value)", "All types")}
+      ${select(PROP_TYPES, fl.type, "setF('properties','type',this.value)", "All types")}
       ${select(["Active", "Sold"], fl.status, "setF('properties','status',this.value)", "All statuses")}
       ${select([["lease", "For lease"], ["sale", "For sale"], ["both", "Lease + Sale"], ["none", "Not listed"]], fl.listing, "setF('properties','listing',this.value)", "Any listing")}
       ${select(userOptions("Asset Manager", "All asset managers").slice(1), fl.am, "setF('properties','am',this.value)", "All asset managers")}
@@ -229,7 +264,8 @@ PAGES.properties = () => {
       ${chips.map(c => `<span class="chip" onclick="setF('properties','${c[0]}',null)">${esc(c[1])} ✕</span>`).join("")}
       <div class="page-actions">${arToggle("properties")}${AUTH.isAdmin() ? `<button class="btn gold" onclick="editProperty()">+ Add Property</button>` : ""}</div></div>
     ${portfolioStatCards(M.rollup(rows))}
-    ${card(`Properties (${rows.length})`, table(propCols({ ar: state.showAR.properties }), rows, "property"))}`;
+    ${card(`Properties (${rows.length})`, `<div class="hint" style="margin-bottom:10px">${esc(PROP_VIEWS[view].label)} view · click a row for a preview, double-click for the full screen</div>` + table(cols.map(k => PROP_COLS[k]), rows, "property"),
+      `<div class="seg">${Object.entries(PROP_VIEWS).map(([k, v]) => `<button class="${view === k ? "on" : ""}" onclick="setState({propView:'${k}'})">${v.label}</button>`).join("")}</div>`)}`;
 };
 PREVIEW.property = id => {
   const p = DB.get("properties", id); if (!p) return "";
@@ -277,7 +313,7 @@ function editProperty(id) {
     { k: "code", label: "Property code", value: p.code }, { k: "status", label: "Status", type: "select", options: ["Active", "Sold"], value: p.status },
     { k: "name", label: "Name", value: p.name, span: 2 }, { k: "address", label: "Address", value: p.address, span: 2 },
     { k: "city", label: "City", value: p.city }, { k: "state", label: "State", value: p.state }, { k: "zip", label: "Zip", value: p.zip },
-    { k: "type", label: "Type", value: p.type }, { k: "totalArea", label: "Total area (SF)", type: "number", value: p.totalArea },
+    { k: "type", label: "Type", type: "select", options: [["", "— Select —"], ...PROP_TYPES], value: normPropType(p.type) }, { k: "totalArea", label: "Total area (SF)", type: "number", value: p.totalArea },
     { k: "entityId", label: "Owning entity", type: "select", options: [["", "— None —"], ...DB.all("entities").map(e => [e.id, e.name]).sort((a, b) => a[1].localeCompare(b[1]))], value: p.entityId },
     { k: "fundId", label: "Fund (only when no owning entity)", type: "select", options: [["", "— None —"], ...DB.all("funds").map(f => [f.id, f.name]).sort((a, b) => a[1].localeCompare(b[1]))], value: (p.fundIds || [])[0] },
     { k: "assetManagerId", label: "Asset manager", type: "select", options: userOptions(), value: p.assetManagerId },

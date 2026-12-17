@@ -137,17 +137,34 @@ function scheduleLiveRender() {
 }
 const SHARED = !!(window.MONAMI_CONFIG && window.MONAMI_CONFIG.supabaseUrl && window.MONAMI_CONFIG.supabaseAnonKey && window.supabase);
 
+/* Property types are a fixed list. Anything else (Yardi or a file) is mapped onto it; the original text is kept in typeSource. */
+const PROP_TYPES = ["Commercial", "Residential", "Land", "Mixed"];
+function normPropType(v) {
+  const t = String(v || "").trim().toLowerCase(); if (!t) return "";
+  const hit = PROP_TYPES.find(x => x.toLowerCase() === t); if (hit) return hit;
+  if (/mixed/.test(t)) return "Mixed";
+  if (/\bland\b|\blots?\b|acre|vacant land|parcel/.test(t)) return "Land";
+  if (/resid|multi.?family|apartment|single.?family|\bsfr\b|duplex|triplex|fourplex|condo|town ?home|\bhomes?\b|mobile|manufactured/.test(t)) return "Residential";
+  if (/retail|office|industr|warehouse|flex|commercial|medical|restaurant|hotel|motel|storage|strip|shopping|auto|bank|church|gas|nnn|net lease|special|daycare|school|garage|parking/.test(t)) return "Commercial";
+  return "";
+}
+function normPropRow(r) {
+  if (!r || r.type == null || PROP_TYPES.includes(r.type)) return r;
+  const n = normPropType(r.type); if (r.type && n !== r.type && !r.typeSource) r.typeSource = r.type; r.type = n; return r;
+}
+
 const DB = {
   backend: SHARED ? SupabaseBackend : LocalBackend,
   data: Object.fromEntries(Object.keys(TABLES).map(t => [t, []])),
   _idx: {},
   async init() { await this.backend.open(); this.data = await this.backend.loadAll(); this.reindex(); },
-  reindex() { this._idx = {}; for (const t in this.data) { const m = new Map(); this.data[t].forEach(r => m.set(r.id, r)); this._idx[t] = m; } },
+  reindex() { (this.data.properties || []).forEach(normPropRow); this._idx = {}; for (const t in this.data) { const m = new Map(); this.data[t].forEach(r => m.set(r.id, r)); this._idx[t] = m; } },
   all(t) { return this.data[t] || []; },
   get(t, id) { return id == null ? null : (this._idx[t]?.get(id) || null); },
   where(t, fn) { return this.all(t).filter(fn); },
   upsert(t, row) {
     if (!row.id) row.id = uid(t);
+    if (t === "properties") normPropRow(row);
     const ex = this.get(t, row.id);
     if (ex) Object.assign(ex, row); else { this.data[t].push(row); this._idx[t].set(row.id, row); }
     if (this._batch) (this._batch[t] ||= new Map()).set(row.id, ex || row);   // saved together by commitBatch
@@ -163,7 +180,7 @@ const DB = {
   },
   cancelBatch() { this._batch = null; },
   remove(t, id) { this.data[t] = this.data[t].filter(r => r.id !== id); this._idx[t].delete(id); return this.backend.del(t, id); },
-  _dedupe(t, rows) { rows.forEach(r => { if (!r.id) r.id = uid(t); }); return [...new Map(rows.map(r => [r.id, r])).values()]; },
+  _dedupe(t, rows) { rows.forEach(r => { if (!r.id) r.id = uid(t); if (t === "properties") normPropRow(r); }); return [...new Map(rows.map(r => [r.id, r])).values()]; },
   _prog(t) { return this.progress && ((n, of) => this.progress(TABLES[t], n, of)); },
   replaceAll(t, rows) { rows = this._dedupe(t, rows); if (this._batch) delete this._batch[t]; this.data[t] = rows; this.reindex(); return this.backend.replace(t, rows, this._prog(t)); },
   /* Replaces only the rows matching {field: value}, e.g. {ownerId, period} for one trial balance. */
