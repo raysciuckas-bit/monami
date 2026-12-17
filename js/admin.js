@@ -121,7 +121,7 @@ function uploadPanel() {
   if (UP.format === "trialBalance") {
     const t = UP.parsed;
     const ownerOpts = UP.target === "property" ? DB.all("properties").map(p => [p.id, `${p.name} ${p.code ? "(" + p.code + ")" : ""}`]) : DB.all("entities").map(e => [e.id, e.name]);
-    return head + `recognized as a Yardi Trial Balance.</div><div class="info-grid">${info("Report", esc(t.title))}${info("Period", t.period ? fmtPeriod(t.period) : `<span style="color:var(--bad)">Not found</span>`)}${info("Ownership entity", esc(t.entityName || "—"))}${info("GL accounts", num(t.lines.length))}</div>
+    return head + `recognized as ${t.kind === "statements" ? "a Yardi balance sheet and income statement" : "a Yardi Trial Balance"}.</div><div class="info-grid">${info("Report", esc(t.title))}${info("Period", t.period ? fmtPeriod(t.period) : `<span style="color:var(--bad)">Not found</span>`)}${info("Ownership entity", esc(t.entityName || "—"))}${info("GL accounts", num(t.lines.length))}</div>
       <div class="form-2" style="margin-top:12px"><div class="form-row"><label>Save as</label>${select([["property", "Property financials"], ["entity", "Entity financials"]], UP.target, "UP.target=this.value;UP.ownerId=null;render()")}</div>
       <div class="form-row"><label>${UP.target === "property" ? "Property" : "Entity"}</label>${select(ownerOpts.sort((a, b) => a[1].localeCompare(b[1])), UP.ownerId, "UP.ownerId=this.value;render()", "— Select —")}</div></div>
       ${UP.target === "property" && !UP.ownerId && t.pcode ? `<div class="notice bad">Property ${esc(t.pcode)} isn't in the database yet. Upload it first or pick the property above.</div>` : ""}

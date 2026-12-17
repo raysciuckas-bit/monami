@@ -180,6 +180,8 @@ function detectFormat(sheets) {
   const firstCells = sheets.flatMap(s => s.rows.slice(0, 8).flat().map(c => String(c).toLowerCase()));
   if (names.includes("funds") && sheets.find(s => s.name.toLowerCase() === "funds").rows.some(r => /fund/i.test(String(r[0])))) return "fundMaster";
   if (names.includes("trial balance") || firstCells.some(c => c.includes("trial balance"))) return "trialBalance";
+  // Yardi financial package (Balance Sheet + Income Statement tabs) is saved the same way as a trial balance.
+  if (names.includes("balance sheet") && names.includes("income statement")) return "trialBalance";
   if (sheets.some(s => s.rows.slice(0, 5).some(r => r.some(c => /charged to code/i.test(c)) && r.some(c => /total owed/i.test(c))))) return "yardiAging";
   if (sheets.some(s => s.rows.slice(0, 5).some(r => r.some(c => /^property$/i.test(String(c).trim())) && r.some(c => /^total area$/i.test(String(c).trim())) && r.some(c => /^available spaces$/i.test(String(c).trim()))))) return "yardiPropertyList";
   return "generic";
@@ -306,7 +308,9 @@ async function commitFundMaster(parsed) {
 
 const MONTHS = { jan: "01", feb: "02", mar: "03", apr: "04", may: "05", jun: "06", jul: "07", aug: "08", sep: "09", oct: "10", nov: "11", dec: "12" };
 function parseTrialBalance(sheets) {
-  const sh = sheets.find(s => s.name.toLowerCase() === "trial balance") || sheets[0];
+  const has = n => sheets.find(s => s.name.trim().toLowerCase() === n);
+  if (!has("trial balance") && has("balance sheet") && has("income statement")) return parseYardiStatements(has("balance sheet"), has("income statement"));
+  const sh = has("trial balance") || sheets[0];
   const head = sh.rows.slice(0, 10).map(r => r.map(clean.str).join(" "));
   const title = head[0];
   const pm = head.join(" ").match(/period\s*=\s*([a-z]{3})[a-z]*\s+(\d{4})/i);
@@ -408,5 +412,37 @@ function commitYardiPropertyList(parsed) {
   if (parsed.entities.length) msgs.push(`${parsed.entities.length} rows were LLC books rather than properties. ${codes} matching entities got their Yardi code.`);
   if (unmatched.length) msgs.push(`These LLCs aren't in Entities yet, so they were left out: ${unmatched.join(", ")}.`);
   return msgs.concat(parsed.notes);
+}
+
+/* ---------- Yardi financial package: Balance Sheet + Income Statement tabs ----------
+   Turned into the same rows as a trial balance so every financial screen works the same:
+   balance sheet balances as "ending"; income and expense year-to-date as "ending" and the
+   month as debit/credit. Yardi statements show income, liabilities and capital as positive
+   numbers; trial balance rows keep them as credits (negative). Header and TOTAL lines are
+   skipped, and so is Current Earnings (it is this year's net income, already in the rows). */
+function parseYardiStatements(bsSheet, isSheet) {
+  const head = rows => rows.slice(0, 6).map(r => r.map(clean.str).join(" "));
+  const h = head(isSheet.rows).concat(head(bsSheet.rows)), title = h[0].trim();
+  const pm = h.join(" ").match(/period\s*=\s*([a-z]{3})[a-z]*\s+(\d{4})/i);
+  const period = pm ? `${pm[2]}-${MONTHS[pm[1].toLowerCase()]}` : null;
+  const basis = (h.join(" ").match(/book\s*=\s*(\w+)/i) || [])[1] || null;
+  const credit = a => /^[234]/.test(a);
+  const isDetail = r => /^\d{4}-\d{2}$/.test(clean.str(r[0])) && !/^\s*(total\b|net income)/i.test(clean.str(r[1]));
+  const lines = [];
+  bsSheet.rows.forEach(r => {
+    const a = clean.str(r[0]), v = clean.num(r[2]);
+    if (!isDetail(r) || v == null || /current earnings/i.test(r[1])) return;
+    lines.push({ account: a, accountName: clean.str(r[1]), beginning: null, debit: 0, credit: 0, ending: credit(a) ? -v : v });
+  });
+  const iHead = isSheet.rows.findIndex(r => r.some(c => /period to date/i.test(c)));
+  const cPtd = iHead >= 0 ? isSheet.rows[iHead].findIndex(c => /period to date/i.test(c)) : 2;
+  const cYtd = iHead >= 0 ? isSheet.rows[iHead].findIndex(c => /year to date/i.test(c)) : 4;
+  isSheet.rows.forEach(r => {
+    const a = clean.str(r[0]), ptd = clean.num(r[cPtd]), ytd = clean.num(r[cYtd]);
+    if (!isDetail(r) || (ptd == null && ytd == null)) return;
+    const cr = credit(a), month = ptd || 0, ending = cr ? -(ytd || 0) : (ytd || 0);
+    lines.push({ account: a, accountName: clean.str(r[1]), debit: cr ? 0 : month, credit: cr ? month : 0, ending, beginning: ending - (cr ? -month : month) });
+  });
+  return { title, period, pcode: codeIn(title), entityName: null, propertyName: stripCode(title), lines, basis, kind: "statements" };
 }
 
