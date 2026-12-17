@@ -91,34 +91,46 @@ function uploadPanel() {
     <div class="form-row" style="margin-top:12px;max-width:320px"><label>Mode</label>${select([["merge", "Update matches and add new"], ["replace", "Replace the whole database"]], UP.mode, "UP.mode=this.value")}</div>
     ${uploadButtons()}`;
 }
-const uploadButtons = disabled => `<div style="display:flex;gap:8px;margin-top:8px"><button class="btn gold" ${disabled ? "disabled style='opacity:.5'" : ""} onclick="commitUpload()">Import</button><button class="btn" onclick="UP=null;render()">Cancel</button></div>`;
+const uploadButtons = disabled => (disabled = disabled || UP.saving, `<div style="display:flex;gap:8px;margin-top:8px"><button class="btn gold" ${disabled ? "disabled style='opacity:.5'" : ""} onclick="commitUpload()">${UP.saving ? "Saving…" : "Import"}</button><button class="btn" ${UP.saving ? "disabled" : ""} onclick="UP=null;render()">Cancel</button></div>`);
 
 async function commitUpload() {
+  if (UP.saving) return;
+  UP.saving = true; render();
+  // Large files are saved in batches; show how far along the save is.
+  DB.progress = (what, n, of) => { if (of > 500) toast(`Saving ${what}: ${num(n)} of ${num(of)}`); };
+  DB.beginBatch();
   try {
     let msgs = [];
-    if (UP.format === "fundMaster") msgs = await commitFundMaster(UP.parsed);
+    if (UP.format === "fundMaster") { msgs = await commitFundMaster(UP.parsed); await DB.commitBatch(); }
     else if (UP.format === "trialBalance") {
       const t = UP.parsed, table = UP.target === "property" ? "propertyFinancials" : "entityFinancials";
       if (UP.target === "property" && t.pcode) { const p = DB.get("properties", UP.ownerId); if (p && !p.code) DB.upsert("properties", { ...p, code: t.pcode }); }
-      const keep = DB.all(table).filter(r => !(r.ownerId === UP.ownerId && r.period === t.period));
-      await DB.replaceAll(table, [...keep, ...t.lines.map(l => ({ ...l, ownerId: UP.ownerId, period: t.period, source: UP.fileName }))]);
+      await DB.commitBatch();
+      // One id per owner, month and account, so re-uploading a month updates the same rows.
+      await DB.replaceWhere(table, { ownerId: UP.ownerId, period: t.period },
+        t.lines.map(l => ({ ...l, id: `tb_${UP.ownerId}_${t.period}_${l.account}`, ownerId: UP.ownerId, period: t.period, source: UP.fileName })));
       msgs = [`${t.lines.length} GL accounts saved for ${fmtPeriod(t.period)}.`];
     } else if (UP.format === "yardiAging") {
       const recs = UP.parsed.map(r => ({ ...RESOLVE.arAging(r), asOf: UP.asOf, collectorTab: r.collectorTab, pastTenant: r.pastTenant })).filter(Boolean);
+      await DB.commitBatch();
       if (UP.mode === "replace") await DB.replaceAll("arAging", recs); else await DB.appendMany("arAging", recs);
       const un = recs.filter(r => !DB.get("properties", r.propertyId)).length;
       msgs = [`${recs.length} AR balances imported as of ${fmtDate(UP.asOf)}.`].concat(un ? [`${un} balances have property codes that aren't in the database yet. They'll link automatically once those properties are uploaded.`] : []);
     } else {
       const sh = UP.sheets[UP.sheetIdx], raw = rowsToRecords(sh.rows, UP.headerIdx, UP.map, UP.table);
-      if (UP.mode === "replace") await DB.replaceAll(UP.table, []);
-      const recs = []; let skipped = 0;
-      for (const r of raw) { const o = RESOLVE[UP.table](r); if (!o) { skipped++; continue; } DB.upsert(UP.table, o); recs.push(o); }
-      await DB.replaceAll(UP.table, DB.all(UP.table));
-      msgs = [`${recs.length} ${TABLES[UP.table].toLowerCase()} records imported.`].concat(skipped ? [`${skipped} rows skipped (missing a name, or the property or entity wasn't found).`] : []);
+      // Rows are matched to existing records first, so a replace keeps their ids and links.
+      const recs = new Map(); let skipped = 0;
+      for (const r of raw) { const o = RESOLVE[UP.table](r); if (!o) { skipped++; continue; } const saved = DB.upsert(UP.table, o); recs.set(saved.id, saved); }
+      if (UP.mode === "replace") { delete DB._batch[UP.table]; await DB.commitBatch(); await DB.replaceAll(UP.table, [...recs.values()]); }
+      else await DB.commitBatch();
+      msgs = [`${recs.size} ${TABLES[UP.table].toLowerCase()} records imported${UP.mode === "replace" ? " (the database now holds only these)" : ""}.`].concat(skipped ? [`${skipped} rows skipped (missing a name, or the property or entity wasn't found).`] : []);
     }
     UP = null; DB.reindex(); render();
     setState({ modal: { title: "Import complete", html: msgs.map(m => `<div class="feed-item">${esc(m)}</div>`).join(""), saveLabel: null } });
-  } catch (e) { toast("Import failed: " + e.message); console.error(e); }
+  } catch (e) {
+    console.error(e); DB.cancelBatch(); if (UP) UP.saving = false; render();
+    setState({ modal: { title: "Import failed", html: `<div class="notice bad">${esc(e.message || e)}</div><div class="feed-item">Some rows may not have been saved. Reload the page to see what's in the shared database, then upload the file again. Re-uploading is safe: matching records are updated, not duplicated.</div>`, saveLabel: null } });
+  } finally { DB.progress = null; }
 }
 function downloadTemplate(t) {
   const csv = FIELDS[t].map(f => `"${f[1]}"`).join(",") + "\n";
@@ -129,11 +141,14 @@ function exportAll() {
 }
 async function restoreAll(file) {
   if (!file || !confirm("Replace all data in the app with this backup?")) return;
-  const d = JSON.parse(await file.text()); for (const t in TABLES) await DB.replaceAll(t, d[t] || []); toast("Backup restored"); render();
+  try { const d = JSON.parse(await file.text()); for (const t in TABLES) await DB.replaceAll(t, d[t] || []); toast("Backup restored"); }
+  catch (e) { console.error(e); toast("Restore failed: " + (e.message || e) + ". Reload and try again."); }
+  render();
 }
 async function clearAllData() {
   if (!confirm("Delete all data in the app? Download a backup first if you may need it. This can't be undone.")) return;
-  await DB.clearAll(); toast("All data cleared"); render();
+  try { await DB.clearAll(); toast("All data cleared"); } catch (e) { console.error(e); toast("Couldn't clear all data: " + (e.message || e)); }
+  render();
 }
 
 /* ======================= USERS ======================= */

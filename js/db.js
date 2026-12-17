@@ -44,7 +44,7 @@ const LocalBackend = {
   _save(t) {
     return new Promise(res => { const tx = this._db.transaction("tables", "readwrite"); tx.objectStore("tables").put(DB.data[t], t); tx.oncomplete = res; tx.onerror = res; });
   },
-  put(t) { return this._save(t); }, del(t) { return this._save(t); }, replace(t) { return this._save(t); }, putMany(t) { return this._save(t); },
+  put(t) { return this._save(t); }, del(t) { return this._save(t); }, replace(t) { return this._save(t); }, putMany(t) { return this._save(t); }, replaceWhere(t) { return this._save(t); },
 };
 
 /* ---------- Shared Supabase storage: one "records" table, see supabase/schema.sql ---------- */
@@ -59,8 +59,9 @@ const SupabaseBackend = {
   async loadAll() {
     const out = Object.fromEntries(Object.keys(TABLES).map(t => [t, []]));
     if (!this.session) return out;
+    // Paging needs a stable order, or rows can be skipped or repeated between pages.
     for (let from = 0; ; from += 1000) {
-      const { data, error } = await this.client.from("records").select("table_name,id,data").range(from, from + 999);
+      const { data, error } = await this.client.from("records").select("table_name,id,data").order("table_name").order("id").range(from, from + 999);
       if (error) throw error;
       data.forEach(r => { if (out[r.table_name]) out[r.table_name].push(r.data); });
       if (data.length < 1000) break;
@@ -69,17 +70,48 @@ const SupabaseBackend = {
     return out;
   },
   _row: (t, r) => ({ table_name: t, id: r.id, data: r, updated_at: new Date().toISOString() }),
-  async _chunks(rows, fn) { for (let i = 0; i < rows.length; i += 500) { const { error } = await fn(rows.slice(i, i + 500)); if (error) throw error; } },
   _err(e) { console.error(e); toast("Couldn't save to the shared database: " + (e.message || e)); },
+  _check(res) { if (res.error) throw new Error(res.error.message || String(res.error)); return res; },
+  /* Saves rows 500 at a time and waits for each batch, so large uploads don't flood the
+     database. Rows with the same id are sent once (the last wins): Postgres rejects an
+     upsert batch that touches one row twice. Errors are thrown to the caller.         */
+  async putMany(t, rows, progress) {
+    const uniq = [...new Map(rows.map(r => [r.id, r])).values()];
+    for (let i = 0; i < uniq.length; i += 500) {
+      this._check(await this.client.from("records").upsert(uniq.slice(i, i + 500).map(r => this._row(t, r))));
+      progress && progress(Math.min(i + 500, uniq.length), uniq.length);
+    }
+  },
+  /* Ids on file for a table, optionally only rows whose data matches {field: value}. */
+  async _ids(t, match) {
+    const ids = [];
+    for (let from = 0; ; from += 1000) {
+      let q = this.client.from("records").select("id").eq("table_name", t);
+      for (const k in match || {}) q = q.eq(`data->>${k}`, match[k]);
+      const { data } = this._check(await q.order("id").range(from, from + 999));
+      data.forEach(r => ids.push(r.id)); if (data.length < 1000) break;
+    }
+    return ids;
+  },
+  async _delIds(t, ids) {
+    for (let i = 0; i < ids.length; i += 150) this._check(await this.client.from("records").delete().eq("table_name", t).in("id", ids.slice(i, i + 150)));
+  },
+  /* Makes the table hold exactly these rows. New rows are saved first and leftovers are
+     removed after, so a failure part way never leaves the table empty.              */
+  async replace(t, rows, progress) {
+    if (!rows.length) { this._check(await this.client.from("records").delete().eq("table_name", t)); return; }
+    await this.putMany(t, rows, progress);
+    const keep = new Set(rows.map(r => r.id));
+    await this._delIds(t, (await this._ids(t)).filter(id => !keep.has(id)));
+  },
+  /* Same, for only the rows whose data matches {field: value}, e.g. one property's month. */
+  async replaceWhere(t, match, rows, progress) {
+    await this.putMany(t, rows, progress);
+    const keep = new Set(rows.map(r => r.id));
+    await this._delIds(t, (await this._ids(t, match)).filter(id => !keep.has(id)));
+  },
   put(t, row) { return this.client.from("records").upsert(this._row(t, row)).then(({ error }) => error && this._err(error)); },
   del(t, id) { return this.client.from("records").delete().eq("table_name", t).eq("id", id).then(({ error }) => error && this._err(error)); },
-  async replace(t, rows) {
-    try {
-      const { error } = await this.client.from("records").delete().eq("table_name", t); if (error) throw error;
-      await this._chunks(rows.map(r => this._row(t, r)), c => this.client.from("records").insert(c));
-    } catch (e) { this._err(e); }
-  },
-  async putMany(t, rows) { try { await this._chunks(rows.map(r => this._row(t, r)), c => this.client.from("records").upsert(c)); } catch (e) { this._err(e); } },
   async uploadFile(file, folder) {
     const path = `${folder}/${Date.now()}-${file.name.replace(/[^\w.\-]+/g, "_")}`;
     const { error } = await this.client.storage.from("collateral").upload(path, file);
@@ -90,16 +122,18 @@ const SupabaseBackend = {
   subscribe() {
     this.client.channel("records").on("postgres_changes", { event: "*", schema: "public", table: "records" }, p => {
       const t = (p.new && p.new.table_name) || (p.old && p.old.table_name); if (!DB.data[t]) return;
-      if (p.eventType === "DELETE") { DB.data[t] = DB.data[t].filter(r => r.id !== p.old.id); }
-      else { const i = DB.data[t].findIndex(r => r.id === p.new.id); if (i >= 0) DB.data[t][i] = p.new.data; else DB.data[t].push(p.new.data); }
-      DB.reindex(); scheduleLiveRender();
+      // A large upload sends thousands of events: update the index now, rebuild lists once.
+      if (p.eventType === "DELETE") DB._idx[t].delete(p.old.id);
+      else { const ex = DB._idx[t].get(p.new.id); if (ex) { for (const k in ex) if (!(k in p.new.data)) delete ex[k]; Object.assign(ex, p.new.data); } else DB._idx[t].set(p.new.id, p.new.data); }
+      liveDirty.add(t); scheduleLiveRender();
     }).subscribe();
   },
 };
-let liveTimer;
+let liveTimer; const liveDirty = new Set();
 function scheduleLiveRender() {
   clearTimeout(liveTimer);
-  liveTimer = setTimeout(() => { const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName); if (!state.modal && !typing && typeof render === "function") render(); else scheduleLiveRender(); }, 800);
+  liveTimer = setTimeout(() => {
+    liveDirty.forEach(t => { DB.data[t] = [...DB._idx[t].values()]; }); liveDirty.clear(); const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName); if (!state.modal && !typing && typeof render === "function") render(); else scheduleLiveRender(); }, 800);
 }
 const SHARED = !!(window.MONAMI_CONFIG && window.MONAMI_CONFIG.supabaseUrl && window.MONAMI_CONFIG.supabaseAnonKey && window.supabase);
 
@@ -116,12 +150,29 @@ const DB = {
     if (!row.id) row.id = uid(t);
     const ex = this.get(t, row.id);
     if (ex) Object.assign(ex, row); else { this.data[t].push(row); this._idx[t].set(row.id, row); }
-    this.backend.put(t, ex || row);
+    if (this._batch) (this._batch[t] ||= new Map()).set(row.id, ex || row);   // saved together by commitBatch
+    else this.backend.put(t, ex || row);
     return ex || row;
   },
+  /* Uploads change many rows: collect them and save in batches instead of one request per row. */
+  _batch: null, progress: null,
+  beginBatch() { this._batch = {}; },
+  async commitBatch() {
+    const b = this._batch || {}; this._batch = null;
+    for (const t in b) await this.backend.putMany(t, [...b[t].values()], this.progress && ((n, of) => this.progress(TABLES[t], n, of)));
+  },
+  cancelBatch() { this._batch = null; },
   remove(t, id) { this.data[t] = this.data[t].filter(r => r.id !== id); this._idx[t].delete(id); return this.backend.del(t, id); },
-  replaceAll(t, rows) { rows.forEach(r => { if (!r.id) r.id = uid(t); }); this.data[t] = rows; this.reindex(); return this.backend.replace(t, rows); },
-  appendMany(t, rows) { rows.forEach(r => { if (!r.id) r.id = uid(t); const ex = this.get(t, r.id); if (ex) Object.assign(ex, r); else this.data[t].push(r); }); this.reindex(); return this.backend.putMany(t, rows); },
+  _dedupe(t, rows) { rows.forEach(r => { if (!r.id) r.id = uid(t); }); return [...new Map(rows.map(r => [r.id, r])).values()]; },
+  _prog(t) { return this.progress && ((n, of) => this.progress(TABLES[t], n, of)); },
+  replaceAll(t, rows) { rows = this._dedupe(t, rows); if (this._batch) delete this._batch[t]; this.data[t] = rows; this.reindex(); return this.backend.replace(t, rows, this._prog(t)); },
+  /* Replaces only the rows matching {field: value}, e.g. {ownerId, period} for one trial balance. */
+  replaceWhere(t, match, rows) {
+    rows = this._dedupe(t, rows); const hit = r => Object.keys(match).every(k => r[k] === match[k]);
+    this.data[t] = [...this.data[t].filter(r => !hit(r)), ...rows]; this.reindex();
+    return this.backend.replaceWhere(t, match, rows, this._prog(t));
+  },
+  appendMany(t, rows) { rows = this._dedupe(t, rows).map(r => { const ex = this.get(t, r.id); if (ex) return Object.assign(ex, r); this.data[t].push(r); return r; }); this.reindex(); return this.backend.putMany(t, rows, this._prog(t)); },
   async clearAll() { for (const t in TABLES) await this.replaceAll(t, []); },
 };
 
