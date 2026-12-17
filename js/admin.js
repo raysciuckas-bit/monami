@@ -8,11 +8,11 @@ PAGES.uploads = () => {
   const counts = Object.keys(TABLES).filter(t => t !== "files").map(t => [t, DB.all(t).length]);
   return `<div class="two-col"><div>
     ${card("Upload a CSV or Excel file", `
-      <div class="drop" id="drop" ondragover="event.preventDefault();this.classList.add('on')" ondragleave="this.classList.remove('on')" ondrop="event.preventDefault();this.classList.remove('on');handleUpload(event.dataTransfer.files[0])">
+      <div class="drop" id="drop" ondragover="event.preventDefault();this.classList.add('on')" ondragleave="this.classList.remove('on')" ondrop="event.preventDefault();this.classList.remove('on');handleUpload(event.dataTransfer.files)">
         <div style="font-size:15px;font-weight:700;color:var(--navy)">Drop a file here</div>
         <div style="margin:6px 0 12px">or</div>
-        <label class="btn gold" style="display:inline-block">Choose file<input type="file" accept=".csv,.xlsx,.xls,.xlsm" style="display:none" onchange="handleUpload(this.files[0]);this.value=''"></label>
-        <div class="hint" style="margin-top:12px">Recognized automatically: Fund Master List, Yardi commercial property list, Yardi Trial Balance (property or entity), Yardi AR aging.<br>Other files are matched to a database by their column headers.</div>
+        <label class="btn gold" style="display:inline-block">Choose files<input type="file" multiple accept=".csv,.xlsx,.xls,.xlsm,.zip" style="display:none" onchange="handleUpload(this.files);this.value=''"></label>
+        <div class="hint" style="margin-top:12px">Recognized automatically: Fund Master List, Yardi commercial property list, Yardi Trial Balance (property or entity), Yardi AR aging.<br>Other files are matched to a database by their column headers.<br>For a month of trial balances, drop a .zip or select all the files at once.</div>
       </div>
       ${UP ? `<div style="margin-top:18px">${uploadPanel()}</div>` : ""}`)}
   </div><div>
@@ -31,19 +31,67 @@ PAGES.uploads = () => {
   </div></div>`;
 };
 
-async function handleUpload(file) {
-  if (!file) return;
+async function handleUpload(files) {
+  if (!files || !files.length) return;
+  files = [...files];
+  // A zip, or several files: monthly trial balances, one per property or entity.
+  if (files.length > 1 || /\.zip$/i.test(files[0].name)) { await handleTrialBalanceBatch(files); return; }
+  const file = files[0];
   try {
     const sheets = await readWorkbook(file);
     const format = detectFormat(sheets);
     UP = { fileName: file.name, sheets, format, mode: "merge" };
     if (format === "fundMaster") UP.parsed = parseFundMaster(sheets);
-    else if (format === "trialBalance") { UP.parsed = parseTrialBalance(sheets); const t = UP.parsed; const prop = findProperty(t.pcode) || findProperty(t.propertyName); UP.target = prop || t.pcode ? "property" : "entity"; UP.ownerId = UP.target === "property" ? prop?.id : findEntity(t.entityName)?.id; }
+    else if (format === "trialBalance") { UP.parsed = parseTrialBalance(sheets); Object.assign(UP, trialBalanceOwner(UP.parsed)); }
     else if (format === "yardiPropertyList") UP.parsed = parseYardiPropertyList(sheets);
     else if (format === "yardiAging") { UP.parsed = parseYardiAging(sheets); UP.asOf = today(); UP.mode = "replace"; }
     else { UP.sheetIdx = sheets.findIndex(s => s.rows.length > 1); if (UP.sheetIdx < 0) UP.sheetIdx = 0; guessTable(); }
   } catch (e) { UP = null; toast(e.message); console.error(e); }
   render();
+}
+async function handleTrialBalanceBatch(files) {
+  try {
+    toast("Reading files…");
+    const books = await readManyWorkbooks(files);
+    const items = books.map(b => {
+      if (b.error) return { fileName: b.name, problem: b.error };
+      if (detectFormat(b.sheets) !== "trialBalance") return { fileName: b.name, problem: "Not a Yardi trial balance" };
+      const t = parseTrialBalance(b.sheets), o = trialBalanceOwner(t);
+      return { fileName: b.name, parsed: t, ...o };
+    });
+    if (!items.length) throw new Error("No spreadsheets found in what you uploaded.");
+    UP = { format: "trialBalanceBatch", fileName: files.map(f => f.name).join(", "), items };
+  } catch (e) { UP = null; toast(e.message); console.error(e); }
+  render();
+}
+const tbBatchIssue = it => it.problem || (!it.parsed.period ? "Period not found" : !it.parsed.lines.length ? "No GL accounts found" : !it.ownerId ? (it.target === "property" ? `Property ${it.parsed.pcode || ""} not in the app` : "Entity not found") : null);
+function tbBatchPanel() {
+  const its = UP.items, ok = its.filter(it => !tbBatchIssue(it)), periods = [...new Set(ok.map(it => it.parsed.period))];
+  const dup = new Set(), seen = new Set(); ok.forEach(it => { const k = it.ownerId + "|" + it.parsed.period; if (seen.has(k)) dup.add(k); seen.add(k); });
+  const owners = t => (t === "property" ? DB.all("properties").map(p => [p.id, `${p.name}${p.code ? " (" + p.code + ")" : ""}`]) : DB.all("entities").map(e => [e.id, e.name])).sort((a, b) => a[1].localeCompare(b[1]));
+  const propOpts = owners("property"), entOpts = owners("entity");
+  return `<div class="notice ok"><b>${num(its.length)} files</b> · ${num(ok.length)} trial balances ready${periods.length ? " for " + periods.map(fmtPeriod).join(", ") : ""}.</div>
+    ${its.length - ok.length ? `<div class="notice bad" style="margin-top:8px">${num(its.length - ok.length)} files will be skipped. Pick the property or entity below to include them.</div>` : ""}
+    ${dup.size ? `<div class="notice bad" style="margin-top:8px">Some properties have two files for the same month. The last one wins.</div>` : ""}
+    <div class="data-table" style="margin-top:10px;max-height:420px;overflow:auto"><table><thead><tr><th>File</th><th>Period</th><th>Save to</th><th class="r">Accounts</th><th></th></tr></thead><tbody>
+    ${its.map((it, i) => { const issue = tbBatchIssue(it); return `<tr><td>${esc(it.fileName)}${it.parsed ? `<div class="hint">${esc(it.parsed.title || "")}</div>` : ""}</td>
+      <td>${it.parsed?.period ? fmtPeriod(it.parsed.period) : "—"}</td>
+      <td>${it.parsed ? `${select([["property", "Property"], ["entity", "Entity"]], it.target, `UP.items[${i}].target=this.value;UP.items[${i}].ownerId=null;render()`)} ${select(it.target === "property" ? propOpts : entOpts, it.ownerId, `UP.items[${i}].ownerId=this.value||null;render()`, "— Select —")}` : ""}</td>
+      <td class="r">${it.parsed ? num(it.parsed.lines.length) : ""}</td>
+      <td>${issue ? `<span class="badge b-bad">${esc(issue)}</span>` : `<span class="badge b-gray">Ready</span>`}</td></tr>`; }).join("")}</tbody></table></div>
+    <div class="hint" style="margin:10px 0">Each file replaces any trial balance already on file for that property or entity and month.</div>${uploadButtons(!ok.length)}`;
+}
+async function commitTrialBalanceBatch() {
+  const ok = UP.items.filter(it => !tbBatchIssue(it)), skipped = UP.items.length - ok.length; let n = 0;
+  for (const it of ok) {
+    const t = it.parsed, table = it.target === "property" ? "propertyFinancials" : "entityFinancials";
+    if (it.target === "property" && t.pcode) { const p = DB.get("properties", it.ownerId); if (p && !p.code) DB.upsert("properties", { ...p, code: t.pcode }); }
+    await DB.replaceWhere(table, { ownerId: it.ownerId, period: t.period },
+      t.lines.map(l => ({ ...l, id: `tb_${it.ownerId}_${t.period}_${l.account}`, ownerId: it.ownerId, period: t.period, source: it.fileName })));
+    n++; if (ok.length > 3) toast(`Saved ${n} of ${ok.length} trial balances`);
+  }
+  await DB.commitBatch();
+  return [`${ok.length} trial balances saved (${num(ok.reduce((s, it) => s + it.parsed.lines.length, 0))} GL lines).`].concat(skipped ? [`${skipped} files skipped: ${UP.items.filter(it => tbBatchIssue(it)).map(it => `${it.fileName} (${tbBatchIssue(it)})`).join(", ")}.`] : []);
 }
 function guessTable() {
   const rows = UP.sheets[UP.sheetIdx].rows; let best = "properties", score = -1;
@@ -63,6 +111,7 @@ function uploadPanel() {
       ${p.notes.map(n => `<div class="notice bad" style="margin-top:8px">${esc(n)}</div>`).join("")}
       <div class="hint" style="margin:10px 0">Funds, entities and properties are added or matched by name and code. Existing records are kept.</div>${uploadButtons()}`;
   }
+  if (UP.format === "trialBalanceBatch") return tbBatchPanel();
   if (UP.format === "yardiPropertyList") {
     const p = UP.parsed, taken = new Set(), known = p.properties.filter(x => { const ex = findProperty(x.code) || matchUncodedProperty(x, taken); if (ex) taken.add(ex.id); return ex; }).length;
     return head + `recognized as a Yardi commercial property list.</div><div class="info-grid">${info("Properties", num(p.properties.length))}${info("Already in the app", num(known))}${info("New", num(p.properties.length - known))}${info("LLC rows (saved as entity codes)", num(p.entities.length))}</div>
@@ -72,7 +121,7 @@ function uploadPanel() {
   if (UP.format === "trialBalance") {
     const t = UP.parsed;
     const ownerOpts = UP.target === "property" ? DB.all("properties").map(p => [p.id, `${p.name} ${p.code ? "(" + p.code + ")" : ""}`]) : DB.all("entities").map(e => [e.id, e.name]);
-    return head + `recognized as a Yardi Trial Balance.</div><div class="info-grid">${info("Report", esc(t.title))}${info("Period", t.period ? fmtPeriod(t.period) : `<span style="color:var(--bad)">Not found</span>`)}${info("Ownership entity", esc(t.entityName || "—"))}${info("GL accounts", num(t.lines.length))}</div>
+    return head + `recognized as ${t.kind === "statements" ? "a Yardi balance sheet and income statement" : "a Yardi Trial Balance"}.</div><div class="info-grid">${info("Report", esc(t.title))}${info("Period", t.period ? fmtPeriod(t.period) : `<span style="color:var(--bad)">Not found</span>`)}${info("Ownership entity", esc(t.entityName || "—"))}${info("GL accounts", num(t.lines.length))}</div>
       <div class="form-2" style="margin-top:12px"><div class="form-row"><label>Save as</label>${select([["property", "Property financials"], ["entity", "Entity financials"]], UP.target, "UP.target=this.value;UP.ownerId=null;render()")}</div>
       <div class="form-row"><label>${UP.target === "property" ? "Property" : "Entity"}</label>${select(ownerOpts.sort((a, b) => a[1].localeCompare(b[1])), UP.ownerId, "UP.ownerId=this.value;render()", "— Select —")}</div></div>
       ${UP.target === "property" && !UP.ownerId && t.pcode ? `<div class="notice bad">Property ${esc(t.pcode)} isn't in the database yet. Upload it first or pick the property above.</div>` : ""}
@@ -110,6 +159,7 @@ async function commitUpload() {
     let msgs = [];
     if (UP.format === "fundMaster") { msgs = await commitFundMaster(UP.parsed); await DB.commitBatch(); }
     else if (UP.format === "yardiPropertyList") { msgs = commitYardiPropertyList(UP.parsed); await DB.commitBatch(); }
+    else if (UP.format === "trialBalanceBatch") msgs = await commitTrialBalanceBatch();
     else if (UP.format === "trialBalance") {
       const t = UP.parsed, table = UP.target === "property" ? "propertyFinancials" : "entityFinancials";
       if (UP.target === "property" && t.pcode) { const p = DB.get("properties", UP.ownerId); if (p && !p.code) DB.upsert("properties", { ...p, code: t.pcode }); }
