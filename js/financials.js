@@ -6,7 +6,7 @@
 /* ---------- Shared pieces ---------- */
 function tabs(key, list) {
   const cur = state.tab?.[key] || list[0][0];
-  return { cur, html: `<div class="seg" style="margin-bottom:18px">${list.map(([k, l]) => `<button class="${cur === k ? "on" : ""}" onclick="state.tab={...(state.tab||{}),'${key}':'${k}'};render()">${esc(l)}</button>`).join("")}</div>` };
+  return { cur, html: `<div class="tabs">${list.map(([k, l]) => `<button class="${cur === k ? "on" : ""}" onclick="state.tab={...(state.tab||{}),'${key}':'${k}'};render()">${esc(l)}</button>`).join("")}</div>` };
 }
 
 function arTable(rows, showProperty = true) {
