@@ -1,0 +1,201 @@
+/* =====================================================================
+   UI core: state, shell, navigation, tables, popups, forms
+   ===================================================================== */
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const money = n => n == null || n === "" || isNaN(n) ? "—" : (n < 0 ? "-$" : "$") + Math.abs(Math.round(+n)).toLocaleString();
+const moneyK = n => { if (n == null || isNaN(n)) return "—"; const a = Math.abs(n), s = n < 0 ? "-$" : "$"; return a >= 1e6 ? s + (a / 1e6).toFixed(2) + "M" : a >= 1e4 ? s + Math.round(a / 1e3) + "K" : s + Math.round(a).toLocaleString(); };
+const num = n => n == null || n === "" || isNaN(n) ? "—" : Math.round(+n).toLocaleString();
+const pct = n => n == null || isNaN(n) ? "—" : (n * 100).toFixed(1) + "%";
+const fmtDate = d => d ? new Date(d.length === 10 ? d + "T12:00:00" : d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "—";
+const fmtPeriod = p => p ? new Date(p + "-15").toLocaleDateString("en-US", { month: "short", year: "numeric" }) : "—";
+const plural = (n, one, many) => `${num(n)} ${n === 1 ? one : many}`;
+const jsq = s => esc(JSON.stringify(s));   // safe JSON for inline handlers
+
+/* ---------------- State ---------------- */
+let state = {
+  page: "dashboard", sidebarOpen: true, preview: null, full: null, modal: null, search: "",
+  f: {},               // per-page filters, e.g. state.f.properties = {fund:"", type:""}
+  showAR: {},          // optional AR view per screen
+};
+function setState(p) { Object.assign(state, p); render(); }
+function setF(page, k, v) { state.f[page] = { ...(state.f[page] || {}), [k]: v }; render(); }
+const F = page => state.f[page] || {};
+function navTo(page, filters) { if (filters) state.f[page] = { ...filters }; setState({ page, preview: null, full: null, modal: null }); document.querySelector(".main-content")?.scrollTo(0, 0); }
+
+/* Single click → preview popup. Double click → full screen.
+   The single click waits briefly so a double click doesn't flash the preview. */
+let clickTimer = null;
+function openPreview(kind, id) { clearTimeout(clickTimer); clickTimer = setTimeout(() => setState({ preview: { kind, id } }), 230); }
+function openFull(kind, id) { clearTimeout(clickTimer); setState({ preview: null, full: { kind, id } }); }
+const clickAttrs = (kind, id) => `onclick="openPreview('${kind}','${esc(id)}')" ondblclick="openFull('${kind}','${esc(id)}')"`;
+const rowAttrs = (kind, id) => `class="clickable" ${clickAttrs(kind, id)}`;
+const nameLink = (kind, id, text) => `<span class="link" onclick="event.stopPropagation();openFull('${kind}','${esc(id)}')">${esc(text)}</span>`;
+
+let toastTimer;
+function toast(msg) { let t = document.querySelector(".toast"); if (!t) { t = document.createElement("div"); t.className = "toast"; document.body.appendChild(t); } t.textContent = msg; t.style.display = "block"; clearTimeout(toastTimer); toastTimer = setTimeout(() => t.style.display = "none", 2600); }
+
+/* ---------------- Building blocks ---------------- */
+function statCard(label, value, note, onclick, warn) {
+  return `<div class="stat-card ${onclick ? "click" : ""} ${warn ? "warn" : ""}" ${onclick ? `onclick="${onclick}"` : ""}>
+    <div class="stat-label">${esc(label)}</div><div class="stat-value">${value}</div>${note ? `<div class="stat-note">${note}</div>` : ""}</div>`;
+}
+function card(title, body, actions = "") { return `<div class="card"><div class="card-header"><h3>${esc(title)}</h3><div>${actions}</div></div><div class="card-body">${body}</div></div>`; }
+function info(label, value) { return `<div class="info-item"><div class="info-label">${esc(label)}</div><div class="info-value">${value ?? "—"}</div></div>`; }
+function listingBadge(type) {
+  if (!type) return "";
+  return `<span class="listing-badges">${type === "both" ? `<span class="lb lb-both">Lease + Sale</span>` : type === "lease" ? `<span class="lb lb-lease">For Lease</span>` : `<span class="lb lb-sale">For Sale</span>`}</span>`;
+}
+function statusBadge(s) { const m = { Active: "b-ok", Sold: "b-gray", Leased: "b-ok", Vacant: "b-bad", "Not available": "b-gray" }; return `<span class="badge ${m[s] || "b-gold"}">${esc(s || "—")}</span>`; }
+function select(options, value, onchange, placeholder) {
+  return `<select onchange="${onchange}">${placeholder != null ? `<option value="">${esc(placeholder)}</option>` : ""}${options.map(o => { const [v, l] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(v)}" ${String(v) === String(value ?? "") ? "selected" : ""}>${esc(l)}</option>`; }).join("")}</select>`;
+}
+function arToggle(screen) { return `<label class="toggle"><input type="checkbox" ${state.showAR[screen] ? "checked" : ""} onchange="state.showAR['${screen}']=this.checked;render()"> Show AR</label>`; }
+
+/* Table: cols = [{h, r: row=>html, cls}] */
+function table(cols, rows, kind, idf = r => r.id, foot) {
+  if (!rows.length) return `<div class="empty">No records yet. Admins can load data on the Data Uploads page.</div>`;
+  return `<div class="data-table"><table><thead><tr>${cols.map(c => `<th class="${c.cls || ""}">${esc(c.h)}</th>`).join("")}</tr></thead>
+  <tbody>${rows.map(r => `<tr ${kind ? rowAttrs(kind, idf(r)) : ""}>${cols.map(c => `<td class="${c.cls || ""}">${c.r(r)}</td>`).join("")}</tr>`).join("")}</tbody>
+  ${foot ? `<tfoot><tr>${cols.map(c => `<td class="${c.cls || ""}" style="font-weight:800;border-top:2px solid var(--navy)">${foot[c.h] ?? ""}</td>`).join("")}</tr></tfoot>` : ""}</table></div>`;
+}
+
+/* Popups */
+function popup(title, sub, body, foot, wide) {
+  return `<div class="popup" style="${wide ? "width:760px" : ""}"><div class="popup-header"><div><h2>${title}</h2>${sub ? `<div class="hint" style="margin-top:4px">${sub}</div>` : ""}</div>
+    <button class="x-btn" onclick="setState({preview:null,modal:null})">×</button></div><div class="popup-body">${body}</div>${foot ? `<div class="popup-foot">${foot}</div>` : ""}</div>`;
+}
+function fullScreen(title, sub, body, actions = "") {
+  return `<div class="fs-header"><div><div class="hint" style="text-transform:uppercase;letter-spacing:.08em">${sub || ""}</div><h2 style="font-size:24px">${title}</h2></div>
+    <div style="display:flex;gap:8px;align-items:center">${actions}<button class="btn" onclick="setState({full:null})">Close ✕</button></div></div><div class="fs-body">${body}</div>`;
+}
+const fullBtn = (kind, id) => `<button class="btn primary" onclick="openFull('${kind}','${esc(id)}')">Open full view</button>`;
+
+/* Forms: fields = [{k, label, type, options, value, span}] */
+function formFields(fields) {
+  return fields.map(f => {
+    const v = f.value ?? "";
+    let input;
+    if (f.type === "select") input = `<select name="${f.k}">${(f.options || []).map(o => { const [ov, ol] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(ov)}" ${String(ov) === String(v) ? "selected" : ""}>${esc(ol)}</option>`; }).join("")}</select>`;
+    else if (f.type === "textarea") input = `<textarea name="${f.k}">${esc(v)}</textarea>`;
+    else if (f.type === "checkbox") input = `<input type="checkbox" name="${f.k}" ${v ? "checked" : ""} style="width:auto">`;
+    else if (f.type === "file") input = `<input type="file" name="${f.k}" ${f.multiple ? "multiple" : ""}>`;
+    else input = `<input name="${f.k}" type="${f.type || "text"}" value="${esc(v)}" ${f.step ? `step="${f.step}"` : ""}>`;
+    return `<div class="form-row" ${f.span ? `style="grid-column:span ${f.span}"` : ""}><label>${esc(f.label)}</label>${input}</div>`;
+  }).join("");
+}
+function readForm(el) {
+  const o = {};
+  el.querySelectorAll("[name]").forEach(i => { o[i.name] = i.type === "checkbox" ? i.checked : i.type === "number" ? (i.value === "" ? null : +i.value) : i.type === "file" ? i.files : i.value.trim(); });
+  return o;
+}
+/* Generic modal form. onSave(values) returns false to keep it open. */
+const MODAL_HANDLERS = {};
+function openForm(title, fields, onSave, opts = {}) {
+  MODAL_HANDLERS.save = onSave;
+  setState({ modal: { title, html: `<div class="${opts.cols === 3 ? "form-3" : opts.cols === 1 ? "" : "form-2"}">${formFields(fields)}</div>`, saveLabel: opts.saveLabel || "Save" } });
+}
+async function submitModal() {
+  const el = document.getElementById("modal-form"); const vals = readForm(el);
+  const r = await MODAL_HANDLERS.save(vals); if (r !== false) setState({ modal: null });
+}
+function renderModal(m) {
+  return `<div class="overlay" style="z-index:200" onclick="if(event.target===this)setState({modal:null})"><div class="popup modal-sm" style="width:${m.width || 560}px">
+    <div class="popup-header"><h2>${esc(m.title)}</h2><button class="x-btn" onclick="setState({modal:null})">×</button></div>
+    <div class="popup-body" id="modal-form">${m.html}</div>
+    <div class="popup-foot"><button class="btn" onclick="setState({modal:null})">Cancel</button>${m.saveLabel ? `<button class="btn gold" onclick="submitModal()">${esc(m.saveLabel)}</button>` : ""}</div></div></div>`;
+}
+const userOptions = (role, blank = "— Unassigned —") => [["", blank], ...DB.all("users").filter(u => !role || u.role === role || u.role === "Admin").map(u => [u.id, u.name])];
+const fundOptions = () => DB.all("funds").map(f => [f.id, f.name]).sort((a, b) => a[1].localeCompare(b[1]));
+
+/* ---------------- Navigation & shell ---------------- */
+const NAV = [
+  { key: "dashboard", label: "Dashboard", icon: "▦" },
+  { key: "leasing", label: "Leasing & Sales", icon: "◈" },
+  { key: "collections", label: "Collections", icon: "$" },
+  { group: "Financials" },
+  { key: "funds", label: "Funds", icon: "◆", sub: 1 },
+  { key: "entities", label: "Entities", icon: "◇", sub: 1 },
+  { key: "properties", label: "Properties", icon: "▣", sub: 1 },
+  { key: "tenants", label: "Tenants", icon: "☰", sub: 1 },
+  { group: "Admin" },
+  { key: "uploads", label: "Data Uploads", icon: "⇪", admin: 1 },
+  { key: "users", label: "Mon Ami Users", icon: "☺" },
+];
+const PAGES = {}, PREVIEW = {}, FULL = {};
+
+function globalSearchResults(q) {
+  q = norm(q); if (q.length < 2) return [];
+  const hit = s => norm(s).includes(q);
+  return [
+    ...DB.all("funds").filter(f => hit(f.name)).map(f => ({ kind: "fund", id: f.id, label: f.name, sub: "Fund" })),
+    ...DB.all("entities").filter(e => hit(e.name) || hit(e.code)).map(e => ({ kind: "entity", id: e.id, label: e.name, sub: "Entity" })),
+    ...DB.all("properties").filter(p => hit(p.name) || hit(p.code) || hit(p.address) || hit(p.city)).map(p => ({ kind: "property", id: p.id, label: p.name, sub: "Property · " + (p.code || "") })),
+    ...DB.all("tenants").filter(t => hit(t.name) || hit(t.code)).map(t => ({ kind: "tenant", id: t.id, label: t.name, sub: "Tenant · " + (t.code || "") })),
+  ].slice(0, 12);
+}
+
+/* Sign-in screens (shared mode only) */
+function authScreen() {
+  if (!SHARED) return null;
+  const wrap = inner => `<div style="min-height:100vh;width:100%;display:flex;align-items:center;justify-content:center;background:var(--bg)"><div class="card" style="width:420px"><div style="background:#fff;padding:26px;text-align:center;border-bottom:3px solid var(--gold)"><img src="assets/logo.png" style="height:80px"></div><div class="card-body" style="padding:24px">${inner}</div></div></div>`;
+  if (!DB.backend.session) return wrap(state.otpSent
+    ? `<h3 style="margin-bottom:8px">Check your email</h3><p class="hint">We sent a sign-in link to <b>${esc(state.otpSent)}</b>. Open it on this device to continue.</p><button class="btn" style="margin-top:14px" onclick="setState({otpSent:null})">Use a different email</button>`
+    : `<h3 style="margin-bottom:12px">Sign in to Mon Ami ERP</h3><div class="form-row"><label>Work email</label><input id="login-email" type="email" placeholder="you@monamire.com" onkeydown="if(event.key==='Enter')sendLogin()"></div><button class="btn gold" style="width:100%" onclick="sendLogin()">Email me a sign-in link</button>`);
+  if (!DB.all("users").length) return wrap(`<h3 style="margin-bottom:8px">Set up the first admin</h3><p class="hint" style="margin-bottom:12px">No Mon Ami users exist yet. You'll be the first admin as <b>${esc(AUTH.email)}</b>.</p><div class="form-row"><label>Your name</label><input id="boot-name"></div><button class="btn gold" style="width:100%" onclick="bootstrapAdmin()">Continue</button>`);
+  if (!AUTH.current.id) return wrap(`<h3 style="margin-bottom:8px">Access pending</h3><p class="hint"><b>${esc(AUTH.email)}</b> isn't on the Mon Ami Users list yet. Ask an admin to add this email, then reload.</p><button class="btn" style="margin-top:14px" onclick="AUTH.signOut()">Sign out</button>`);
+  return null;
+}
+async function sendLogin() {
+  const email = document.getElementById("login-email").value.trim(); if (!/.+@.+\..+/.test(email)) return toast("Enter your email address");
+  const { error } = await DB.backend.client.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname } });
+  if (error) return toast(error.message); setState({ otpSent: email });
+}
+async function bootstrapAdmin() {
+  const name = document.getElementById("boot-name").value.trim(); if (!name) return toast("Enter your name");
+  const row = { id: uid("users"), name, email: AUTH.email, role: "Admin" };
+  const { error } = await DB.backend.client.from("records").insert(DB.backend._row("users", row));
+  if (error) return toast(error.message);
+  DB.data.users.push(row); DB.reindex(); render();
+}
+
+function render() {
+  const gate = authScreen(); if (gate) { document.getElementById("app").innerHTML = gate; return; }
+  const s = state, me = AUTH.current;
+  const nav = NAV.filter(n => !n.admin || AUTH.isAdmin());
+  const current = NAV.find(n => n.key === s.page)?.label || "Dashboard";
+  const results = globalSearchResults(s.search);
+  const focus = document.activeElement?.id;
+  document.getElementById("app").innerHTML = `
+    <div class="sidebar ${s.sidebarOpen ? "" : "collapsed"}">
+      <div class="sidebar-logo"><img src="assets/logo.png" alt="Mon Ami Real Estate"></div>
+      <nav>${nav.map(n => n.group ? `<div class="nav-group">${n.group}</div>`
+        : `<button class="nav-btn ${n.sub ? "sub" : ""} ${s.page === n.key ? "active" : ""}" onclick="navTo('${n.key}')" title="${n.label}"><span>${n.icon}</span><span class="nav-label">${n.label}</span></button>`).join("")}</nav>
+      <button class="sidebar-toggle" onclick="setState({sidebarOpen:${!s.sidebarOpen}})">${s.sidebarOpen ? "‹" : "›"}</button>
+    </div>
+    <div class="main-wrap">
+      <div class="header">
+        <h1>${esc(current)}</h1>
+        <div class="header-right">
+          <div style="position:relative">
+            <div class="search-box">⌕ <input id="gsearch" placeholder="Search funds, entities, properties, tenants" value="${esc(s.search)}" oninput="state.search=this.value;render()"></div>
+            ${results.length ? `<div class="card" style="position:absolute;top:42px;left:0;right:0;z-index:50;max-height:360px;overflow:auto">${results.map(r => `<div class="cta" style="padding:8px 12px" onclick="state.search='';openFull('${r.kind}','${esc(r.id)}')"><div><div class="cta-title">${esc(r.label)}</div><div class="cta-sub">${esc(r.sub)}</div></div></div>`).join("")}</div>` : ""}
+          </div>
+          ${SHARED ? `<div class="header-user" style="text-align:right"><div style="font-size:13px;font-weight:700">${esc(me.name)}</div><div class="user-role">${esc(me.role || "")} · <span class="link" onclick="AUTH.signOut()">Sign out</span></div></div>`
+          : `<div class="header-user" title="Browser-only mode: pick who you are. Data is saved in this browser until the shared database is connected.">
+            ${select(DB.all("users").map(u => [u.id, u.name]), me.id, "AUTH.set(this.value);render()", DB.all("users").length ? null : "Guest (Admin)")}
+            <div class="user-role">${esc(me.role || "")} · <span style="color:var(--gold)">browser-only mode</span></div>
+          </div>`}
+          <div class="avatar">${esc((me.name || "G").split(" ").map(x => x[0]).join("").slice(0, 2).toUpperCase())}</div>
+        </div>
+      </div>
+      <div class="main-content">${(PAGES[s.page] || PAGES.dashboard)()}</div>
+    </div>
+    ${s.preview && PREVIEW[s.preview.kind] ? `<div class="overlay" onclick="if(event.target===this)setState({preview:null})">${PREVIEW[s.preview.kind](s.preview.id)}</div>` : ""}
+    ${s.full && FULL[s.full.kind] ? `<div class="fullscreen">${FULL[s.full.kind](s.full.id)}</div>` : ""}
+    ${s.modal ? renderModal(s.modal) : ""}`;
+  if (focus === "gsearch") { const i = document.getElementById("gsearch"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
+}
+document.addEventListener("keydown", e => {
+  if (e.key !== "Escape") return;
+  if (state.modal) setState({ modal: null }); else if (state.preview) setState({ preview: null }); else if (state.full) setState({ full: null }); else if (state.search) setState({ search: "" });
+});

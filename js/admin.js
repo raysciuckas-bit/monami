@@ -1,0 +1,174 @@
+/* =====================================================================
+   Admin: Data Uploads, Mon Ami Users, Collections placeholder
+   ===================================================================== */
+let UP = null;   // pending upload: {fileName, sheets, format, table, sheetIdx, headerIdx, map, parsed, mode}
+
+PAGES.uploads = () => {
+  if (!AUTH.isAdmin()) return card("Data Uploads", `<div class="empty">Only admins can upload data.</div>`);
+  const counts = Object.keys(TABLES).filter(t => t !== "files").map(t => [t, DB.all(t).length]);
+  return `<div class="two-col"><div>
+    ${card("Upload a CSV or Excel file", `
+      <div class="drop" id="drop" ondragover="event.preventDefault();this.classList.add('on')" ondragleave="this.classList.remove('on')" ondrop="event.preventDefault();this.classList.remove('on');handleUpload(event.dataTransfer.files[0])">
+        <div style="font-size:15px;font-weight:700;color:var(--navy)">Drop a file here</div>
+        <div style="margin:6px 0 12px">or</div>
+        <label class="btn gold" style="display:inline-block">Choose file<input type="file" accept=".csv,.xlsx,.xls,.xlsm" style="display:none" onchange="handleUpload(this.files[0]);this.value=''"></label>
+        <div class="hint" style="margin-top:12px">Recognized automatically: Fund Master List, Yardi Trial Balance (property or entity), Yardi AR aging.<br>Other files are matched to a database by their column headers.</div>
+      </div>
+      ${UP ? `<div style="margin-top:18px">${uploadPanel()}</div>` : ""}`)}
+  </div><div>
+    ${card("Databases", `<div class="data-table"><table><thead><tr><th>Database</th><th class="r">Records</th><th></th></tr></thead><tbody>
+      ${counts.map(([t, n]) => `<tr><td>${esc(TABLES[t])}</td><td class="r">${num(n)}</td><td class="r">${FIELDS[t] ? `<span class="link" onclick="downloadTemplate('${t}')">Template</span>` : `<span class="hint">${t === "collectionsActivity" || t === "leasingActivity" || t === "listings" ? "Logged in app" : ""}</span>`}</td></tr>`).join("")}</tbody></table></div>
+      <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn" onclick="exportAll()">Back up all data (JSON)</button><label class="btn">Restore backup<input type="file" accept=".json" style="display:none" onchange="restoreAll(this.files[0])"></label><button class="btn" style="color:var(--bad)" onclick="clearAllData()">Clear all data</button></div>`)}
+    <div style="height:18px"></div>
+    ${card("Upload order", `<ol style="font-size:13px;line-height:1.8;padding-left:18px">
+      <li>Mon Ami Users (asset managers, property managers, leasing reps)</li>
+      <li>Fund Master List: creates funds, entities and properties</li>
+      <li>Properties: codes, addresses, types, areas, managers, values, brokers</li>
+      <li>Units, then Tenants (from the Yardi rent roll)</li>
+      <li>Collections AR (Yardi aging)</li>
+      <li>Property and entity financials (Yardi trial balance, one file per property or entity per month)</li></ol>
+      <div class="hint">Uploads update matching records (by code or name) and add new ones, so you can re-upload a newer file at any time.</div>`)}
+  </div></div>`;
+};
+
+async function handleUpload(file) {
+  if (!file) return;
+  try {
+    const sheets = await readWorkbook(file);
+    const format = detectFormat(sheets);
+    UP = { fileName: file.name, sheets, format, mode: "merge" };
+    if (format === "fundMaster") UP.parsed = parseFundMaster(sheets);
+    else if (format === "trialBalance") { UP.parsed = parseTrialBalance(sheets); const t = UP.parsed; const prop = findProperty(t.pcode) || findProperty(t.propertyName); UP.target = prop || t.pcode ? "property" : "entity"; UP.ownerId = UP.target === "property" ? prop?.id : findEntity(t.entityName)?.id; }
+    else if (format === "yardiAging") { UP.parsed = parseYardiAging(sheets); UP.asOf = today(); UP.mode = "replace"; }
+    else { UP.sheetIdx = sheets.findIndex(s => s.rows.length > 1); if (UP.sheetIdx < 0) UP.sheetIdx = 0; guessTable(); }
+  } catch (e) { UP = null; toast(e.message); console.error(e); }
+  render();
+}
+function guessTable() {
+  const rows = UP.sheets[UP.sheetIdx].rows; let best = "properties", score = -1;
+  UPLOADABLE.forEach(t => { const hi = findHeaderRow(rows, t); const m = autoMap((rows[hi] || []).map(clean.str), t); const sc = Object.keys(m).length / FIELDS[t].length + Object.keys(m).length * .05; if (sc > score) { score = sc; best = t; } });
+  setUploadTable(best, true);
+}
+function setUploadTable(t, silent) {
+  UP.table = t; const rows = UP.sheets[UP.sheetIdx].rows;
+  UP.headerIdx = findHeaderRow(rows, t); UP.map = autoMap((rows[UP.headerIdx] || []).map(clean.str), t);
+  if (!silent) render();
+}
+function uploadPanel() {
+  const head = `<div class="notice ok"><b>${esc(UP.fileName)}</b> · `;
+  if (UP.format === "fundMaster") {
+    const p = UP.parsed;
+    return head + `recognized as the Fund Master List.</div><div class="info-grid">${info("Funds", num(p.funds.length))}${info("Entities (LLCs)", num(new Set(p.entities.map(e => e.name)).size))}${info("Properties", num(p.properties.length))}${info("With Yardi code", num(p.properties.filter(x => x.code).length))}</div>
+      ${p.notes.map(n => `<div class="notice bad" style="margin-top:8px">${esc(n)}</div>`).join("")}
+      <div class="hint" style="margin:10px 0">Funds, entities and properties are added or matched by name and code. Existing records are kept.</div>${uploadButtons()}`;
+  }
+  if (UP.format === "trialBalance") {
+    const t = UP.parsed;
+    const ownerOpts = UP.target === "property" ? DB.all("properties").map(p => [p.id, `${p.name} ${p.code ? "(" + p.code + ")" : ""}`]) : DB.all("entities").map(e => [e.id, e.name]);
+    return head + `recognized as a Yardi Trial Balance.</div><div class="info-grid">${info("Report", esc(t.title))}${info("Period", t.period ? fmtPeriod(t.period) : `<span style="color:var(--bad)">Not found</span>`)}${info("Ownership entity", esc(t.entityName || "—"))}${info("GL accounts", num(t.lines.length))}</div>
+      <div class="form-2" style="margin-top:12px"><div class="form-row"><label>Save as</label>${select([["property", "Property financials"], ["entity", "Entity financials"]], UP.target, "UP.target=this.value;UP.ownerId=null;render()")}</div>
+      <div class="form-row"><label>${UP.target === "property" ? "Property" : "Entity"}</label>${select(ownerOpts.sort((a, b) => a[1].localeCompare(b[1])), UP.ownerId, "UP.ownerId=this.value;render()", "— Select —")}</div></div>
+      ${UP.target === "property" && !UP.ownerId && t.pcode ? `<div class="notice bad">Property ${esc(t.pcode)} isn't in the database yet. Upload it first or pick the property above.</div>` : ""}
+      <div class="hint" style="margin-bottom:10px">Any trial balance already on file for this ${UP.target} and period is replaced.</div>${uploadButtons(!UP.ownerId || !t.period)}`;
+  }
+  if (UP.format === "yardiAging") {
+    const r = UP.parsed, matched = r.filter(x => findProperty(x.propertyCode)).length;
+    return head + `recognized as a Yardi AR aging report.</div><div class="info-grid">${info("Tenant balances", num(r.length))}${info("Matched to properties", `${num(matched)} of ${num(r.length)}`)}${info("Total owed", money(r.reduce((s, x) => s + (x.total || 0), 0)))}${info("Tabs", esc(UP.sheets.map(s => s.name).join(", ")))}</div>
+      <div class="form-2" style="margin-top:12px"><div class="form-row"><label>Aging as of</label><input type="date" value="${esc(UP.asOf)}" onchange="UP.asOf=this.value"></div>
+      <div class="form-row"><label>Mode</label>${select([["replace", "Replace current AR"], ["merge", "Add to current AR"]], UP.mode, "UP.mode=this.value")}</div></div>${uploadButtons()}`;
+  }
+  const sh = UP.sheets[UP.sheetIdx], headers = (sh.rows[UP.headerIdx] || []).map(clean.str);
+  const preview = rowsToRecords(sh.rows, UP.headerIdx, UP.map, UP.table).slice(0, 5);
+  const fields = FIELDS[UP.table];
+  return `<div class="notice">${esc(UP.fileName)} · check the column matches below, then import.</div>
+    <div class="form-3"><div class="form-row"><label>Sheet</label>${select(UP.sheets.map((s, i) => [i, s.name]), UP.sheetIdx, "UP.sheetIdx=+this.value;guessTable();render()")}</div>
+    <div class="form-row"><label>Import into</label>${select(UPLOADABLE.map(t => [t, TABLES[t]]), UP.table, "setUploadTable(this.value)")}</div>
+    <div class="form-row"><label>Header row</label>${select(sh.rows.slice(0, 15).map((r, i) => [i, `Row ${i + 1}: ${r.filter(Boolean).slice(0, 3).join(", ").slice(0, 40)}`]), UP.headerIdx, "UP.headerIdx=+this.value;UP.map=autoMap((UP.sheets[UP.sheetIdx].rows[UP.headerIdx]||[]).map(clean.str),UP.table);render()")}</div></div>
+    <div class="section-title">Column matches</div>
+    <div class="form-3">${fields.map(([k, label]) => `<div class="form-row"><label>${esc(label)}</label>${select(headers.map((h, i) => [i, h || `Column ${i + 1}`]), UP.map[k], `if(this.value==='')delete UP.map['${k}'];else UP.map['${k}']=+this.value;render()`, "— not in file —")}</div>`).join("")}</div>
+    <div class="section-title">Preview (first 5 rows)</div>
+    <div class="data-table"><table><thead><tr>${fields.filter(f => UP.map[f[0]] != null).map(f => `<th>${esc(f[1])}</th>`).join("")}</tr></thead><tbody>${preview.map(r => `<tr>${fields.filter(f => UP.map[f[0]] != null).map(f => `<td>${esc(r[f[0]] ?? "")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
+    <div class="form-row" style="margin-top:12px;max-width:320px"><label>Mode</label>${select([["merge", "Update matches and add new"], ["replace", "Replace the whole database"]], UP.mode, "UP.mode=this.value")}</div>
+    ${uploadButtons()}`;
+}
+const uploadButtons = disabled => `<div style="display:flex;gap:8px;margin-top:8px"><button class="btn gold" ${disabled ? "disabled style='opacity:.5'" : ""} onclick="commitUpload()">Import</button><button class="btn" onclick="UP=null;render()">Cancel</button></div>`;
+
+async function commitUpload() {
+  try {
+    let msgs = [];
+    if (UP.format === "fundMaster") msgs = await commitFundMaster(UP.parsed);
+    else if (UP.format === "trialBalance") {
+      const t = UP.parsed, table = UP.target === "property" ? "propertyFinancials" : "entityFinancials";
+      if (UP.target === "property" && t.pcode) { const p = DB.get("properties", UP.ownerId); if (p && !p.code) DB.upsert("properties", { ...p, code: t.pcode }); }
+      const keep = DB.all(table).filter(r => !(r.ownerId === UP.ownerId && r.period === t.period));
+      await DB.replaceAll(table, [...keep, ...t.lines.map(l => ({ ...l, ownerId: UP.ownerId, period: t.period, source: UP.fileName }))]);
+      msgs = [`${t.lines.length} GL accounts saved for ${fmtPeriod(t.period)}.`];
+    } else if (UP.format === "yardiAging") {
+      const recs = UP.parsed.map(r => ({ ...RESOLVE.arAging(r), asOf: UP.asOf, collectorTab: r.collectorTab, pastTenant: r.pastTenant })).filter(Boolean);
+      if (UP.mode === "replace") await DB.replaceAll("arAging", recs); else await DB.appendMany("arAging", recs);
+      const un = recs.filter(r => !DB.get("properties", r.propertyId)).length;
+      msgs = [`${recs.length} AR balances imported as of ${fmtDate(UP.asOf)}.`].concat(un ? [`${un} balances have property codes that aren't in the database yet. They'll link automatically once those properties are uploaded.`] : []);
+    } else {
+      const sh = UP.sheets[UP.sheetIdx], raw = rowsToRecords(sh.rows, UP.headerIdx, UP.map, UP.table);
+      if (UP.mode === "replace") await DB.replaceAll(UP.table, []);
+      const recs = []; let skipped = 0;
+      for (const r of raw) { const o = RESOLVE[UP.table](r); if (!o) { skipped++; continue; } DB.upsert(UP.table, o); recs.push(o); }
+      await DB.replaceAll(UP.table, DB.all(UP.table));
+      msgs = [`${recs.length} ${TABLES[UP.table].toLowerCase()} records imported.`].concat(skipped ? [`${skipped} rows skipped (missing a name, or the property or entity wasn't found).`] : []);
+    }
+    UP = null; DB.reindex(); render();
+    setState({ modal: { title: "Import complete", html: msgs.map(m => `<div class="feed-item">${esc(m)}</div>`).join(""), saveLabel: null } });
+  } catch (e) { toast("Import failed: " + e.message); console.error(e); }
+}
+function downloadTemplate(t) {
+  const csv = FIELDS[t].map(f => `"${f[1]}"`).join(",") + "\n";
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = `Mon Ami ERP - ${TABLES[t]} template.csv`; a.click();
+}
+function exportAll() {
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(DB.data)], { type: "application/json" })); a.download = `Mon Ami ERP backup ${today()}.json`; a.click();
+}
+async function restoreAll(file) {
+  if (!file || !confirm("Replace all data in the app with this backup?")) return;
+  const d = JSON.parse(await file.text()); for (const t in TABLES) await DB.replaceAll(t, d[t] || []); toast("Backup restored"); render();
+}
+async function clearAllData() {
+  if (!confirm("Delete all data in the app? Download a backup first if you may need it. This can't be undone.")) return;
+  await DB.clearAll(); toast("All data cleared"); render();
+}
+
+/* ======================= USERS ======================= */
+PAGES.users = () => {
+  const rows = [...DB.all("users")].sort((a, b) => (a.name || "").localeCompare(b.name || ""));
+  const assigned = u => DB.where("properties", p => p.assetManagerId === u.id || p.propertyManagerId === u.id || p.leasingRepId === u.id).length;
+  return `<div class="toolbar"><span class="hint">Mon Ami team members. Roles control who can upload data (Admin only for now).</span><div class="page-actions">${AUTH.isAdmin() ? `<button class="btn gold" onclick="editUser()">+ Add User</button>` : ""}</div></div>` +
+    card(`Mon Ami Users (${rows.length})`, table([
+      { h: "Name", r: u => `<b>${esc(u.name)}</b>` }, { h: "Email", r: u => esc(u.email || "") }, { h: "Phone", r: u => esc(u.phone || "") },
+      { h: "Role", r: u => `<span class="badge ${u.role === "Admin" ? "b-gold" : "b-gray"}">${esc(u.role)}</span>` },
+      { h: "Properties assigned", cls: "r", r: u => num(assigned(u)) },
+      { h: "Leasing activity (30 days)", cls: "r", r: u => num(DB.where("leasingActivity", a => a.by === u.id && daysSince(a.createdAt) <= 30).length) },
+    ], rows, "user"));
+};
+PREVIEW.user = id => {
+  const u = DB.get("users", id); if (!u) return "";
+  const props = DB.where("properties", p => p.assetManagerId === id || p.propertyManagerId === id || p.leasingRepId === id);
+  return popup(esc(u.name), esc(u.role), `<div class="info-grid">${info("Email", esc(u.email))}${info("Phone", esc(u.phone))}</div>
+    <div class="section-title">Assigned properties (${props.length})</div>${props.slice(0, 12).map(p => `<div class="feed-item">${nameLink("property", p.id, p.name)} <span class="hint">${[p.assetManagerId === id && "Asset manager", p.propertyManagerId === id && "Property manager", p.leasingRepId === id && "Leasing rep"].filter(Boolean).join(", ")}</span></div>`).join("")}`,
+    AUTH.isAdmin() ? `<button class="btn primary" onclick="editUser('${esc(id)}')">Edit</button>` : "");
+};
+FULL.user = id => { const u = DB.get("users", id); return fullScreen(esc(u.name), esc(u.role), `<div class="card"><div class="card-body">${PREVIEW.user(id).replace(/<div class="popup-header">[\s\S]*?<\/div><\/div>/, "")}</div></div>`); };
+function editUser(id) {
+  const u = id ? DB.get("users", id) : { role: "Viewer" };
+  openForm(id ? "Edit User" : "Add User", [
+    { k: "name", label: "Name", value: u.name }, { k: "email", label: "Email", type: "email", value: u.email },
+    { k: "phone", label: "Phone", value: u.phone }, { k: "role", label: "Role", type: "select", options: ROLES, value: u.role },
+  ], v => { if (!v.name) { toast("Name is required"); return false; } DB.upsert("users", { ...u, ...v, id: u.id }); toast("User saved"); });
+}
+
+/* ======================= COLLECTIONS (placeholder) ======================= */
+PAGES.collections = () => {
+  const ar = DB.all("arAging"), tot = ar.reduce((s, a) => s + (+a.total || 0), 0), o30 = ar.reduce((s, a) => s + M.over30(a), 0);
+  return card("Collections", `<div class="placeholder" style="padding:50px 20px"><h2>Coming soon</h2>
+    <p>The Collections app is in use by the team as a separate tool. It will move here once it's finalized, with collections activity logged by Mon Ami users.</p>
+    <p style="margin-top:14px">Until then, Yardi AR is available as an optional view on the Tenant, Property and Fund screens.</p>
+    ${ar.length ? `<div class="grid-3" style="max-width:640px;margin:24px auto 0">${statCard("AR on file", money(tot), ar[0]?.asOf ? "As of " + fmtDate(ar[0].asOf) : "")}${statCard("Over 30 days", money(o30), "", "navTo('properties',{arOver30:1})", o30 > 0)}${statCard("Tenants with balances", num(ar.filter(a => a.total > 0).length))}</div>` : ""}</div>`);
+};

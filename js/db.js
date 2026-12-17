@@ -1,0 +1,267 @@
+/* =====================================================================
+   Mon Ami ERP — data layer
+   Every database lives here. Storage backend is swappable: browser
+   IndexedDB today, a shared database (Supabase) once hosting is set up.
+   Pages only use DB.* and REL.* and never touch storage directly.
+   ===================================================================== */
+
+const TABLES = {
+  funds:              "Funds",
+  entities:           "Entities",
+  properties:         "Properties",
+  units:              "Units",
+  tenants:            "Tenants",
+  users:              "Mon Ami Users",
+  listings:           "Leasing & Sales Listings",
+  leasingActivity:    "Leasing & Sales Activity",
+  collectionsActivity:"Collections Activity",
+  propertyFinancials: "Property Financials",
+  entityFinancials:   "Entity Financials",
+  arAging:            "Collections AR",
+  files:              "Uploaded Files",
+};
+
+/* ---------- Browser-only storage (used until Supabase is configured) ---------- */
+const LocalBackend = {
+  name: "local", _db: null,
+  open() {
+    return new Promise((res, rej) => {
+      const req = indexedDB.open("monami-erp", 1);
+      req.onupgradeneeded = () => req.result.createObjectStore("tables");
+      req.onsuccess = () => { this._db = req.result; res(); };
+      req.onerror = () => rej(req.error);
+    });
+  },
+  async loadAll() {
+    const out = {};
+    await Promise.all(Object.keys(TABLES).map(t => new Promise(res => {
+      const r = this._db.transaction("tables").objectStore("tables").get(t);
+      r.onsuccess = () => { out[t] = r.result || []; res(); };
+      r.onerror = () => { out[t] = []; res(); };
+    })));
+    return out;
+  },
+  _save(t) {
+    return new Promise(res => { const tx = this._db.transaction("tables", "readwrite"); tx.objectStore("tables").put(DB.data[t], t); tx.oncomplete = res; tx.onerror = res; });
+  },
+  put(t) { return this._save(t); }, del(t) { return this._save(t); }, replace(t) { return this._save(t); }, putMany(t) { return this._save(t); },
+};
+
+/* ---------- Shared Supabase storage: one "records" table, see supabase/schema.sql ---------- */
+const SupabaseBackend = {
+  name: "supabase", client: null, session: null,
+  async open() {
+    const c = window.MONAMI_CONFIG;
+    this.client = window.supabase.createClient(c.supabaseUrl, c.supabaseAnonKey);
+    this.session = (await this.client.auth.getSession()).data.session;
+    this.client.auth.onAuthStateChange((ev, session) => { const had = !!this.session; this.session = session; if (!!session !== had) location.reload(); });
+  },
+  async loadAll() {
+    const out = Object.fromEntries(Object.keys(TABLES).map(t => [t, []]));
+    if (!this.session) return out;
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await this.client.from("records").select("table_name,id,data").range(from, from + 999);
+      if (error) throw error;
+      data.forEach(r => { if (out[r.table_name]) out[r.table_name].push(r.data); });
+      if (data.length < 1000) break;
+    }
+    this.subscribe();
+    return out;
+  },
+  _row: (t, r) => ({ table_name: t, id: r.id, data: r, updated_at: new Date().toISOString() }),
+  async _chunks(rows, fn) { for (let i = 0; i < rows.length; i += 500) { const { error } = await fn(rows.slice(i, i + 500)); if (error) throw error; } },
+  _err(e) { console.error(e); toast("Couldn't save to the shared database: " + (e.message || e)); },
+  put(t, row) { return this.client.from("records").upsert(this._row(t, row)).then(({ error }) => error && this._err(error)); },
+  del(t, id) { return this.client.from("records").delete().eq("table_name", t).eq("id", id).then(({ error }) => error && this._err(error)); },
+  async replace(t, rows) {
+    try {
+      const { error } = await this.client.from("records").delete().eq("table_name", t); if (error) throw error;
+      await this._chunks(rows.map(r => this._row(t, r)), c => this.client.from("records").insert(c));
+    } catch (e) { this._err(e); }
+  },
+  async putMany(t, rows) { try { await this._chunks(rows.map(r => this._row(t, r)), c => this.client.from("records").upsert(c)); } catch (e) { this._err(e); } },
+  async uploadFile(file, folder) {
+    const path = `${folder}/${Date.now()}-${file.name.replace(/[^\w.\-]+/g, "_")}`;
+    const { error } = await this.client.storage.from("collateral").upload(path, file);
+    if (error) throw error;
+    return path;
+  },
+  async fileUrl(path) { const { data } = await this.client.storage.from("collateral").createSignedUrl(path, 3600); return data?.signedUrl; },
+  subscribe() {
+    this.client.channel("records").on("postgres_changes", { event: "*", schema: "public", table: "records" }, p => {
+      const t = (p.new && p.new.table_name) || (p.old && p.old.table_name); if (!DB.data[t]) return;
+      if (p.eventType === "DELETE") { DB.data[t] = DB.data[t].filter(r => r.id !== p.old.id); }
+      else { const i = DB.data[t].findIndex(r => r.id === p.new.id); if (i >= 0) DB.data[t][i] = p.new.data; else DB.data[t].push(p.new.data); }
+      DB.reindex(); scheduleLiveRender();
+    }).subscribe();
+  },
+};
+let liveTimer;
+function scheduleLiveRender() {
+  clearTimeout(liveTimer);
+  liveTimer = setTimeout(() => { const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName); if (!state.modal && !typing && typeof render === "function") render(); else scheduleLiveRender(); }, 800);
+}
+const SHARED = !!(window.MONAMI_CONFIG && window.MONAMI_CONFIG.supabaseUrl && window.MONAMI_CONFIG.supabaseAnonKey && window.supabase);
+
+const DB = {
+  backend: SHARED ? SupabaseBackend : LocalBackend,
+  data: Object.fromEntries(Object.keys(TABLES).map(t => [t, []])),
+  _idx: {},
+  async init() { await this.backend.open(); this.data = await this.backend.loadAll(); this.reindex(); },
+  reindex() { this._idx = {}; for (const t in this.data) { const m = new Map(); this.data[t].forEach(r => m.set(r.id, r)); this._idx[t] = m; } },
+  all(t) { return this.data[t] || []; },
+  get(t, id) { return id == null ? null : (this._idx[t]?.get(id) || null); },
+  where(t, fn) { return this.all(t).filter(fn); },
+  upsert(t, row) {
+    if (!row.id) row.id = uid(t);
+    const ex = this.get(t, row.id);
+    if (ex) Object.assign(ex, row); else { this.data[t].push(row); this._idx[t].set(row.id, row); }
+    this.backend.put(t, ex || row);
+    return ex || row;
+  },
+  remove(t, id) { this.data[t] = this.data[t].filter(r => r.id !== id); this._idx[t].delete(id); return this.backend.del(t, id); },
+  replaceAll(t, rows) { rows.forEach(r => { if (!r.id) r.id = uid(t); }); this.data[t] = rows; this.reindex(); return this.backend.replace(t, rows); },
+  appendMany(t, rows) { rows.forEach(r => { if (!r.id) r.id = uid(t); const ex = this.get(t, r.id); if (ex) Object.assign(ex, r); else this.data[t].push(r); }); this.reindex(); return this.backend.putMany(t, rows); },
+  async clearAll() { for (const t in TABLES) await this.replaceAll(t, []); },
+};
+
+let _uidN = 0;
+function uid(prefix) { return (prefix || "x").slice(0, 3) + "_" + Date.now().toString(36) + (_uidN++).toString(36) + Math.random().toString(36).slice(2, 6); }
+
+/* ---------------- Relationships ----------------
+   Fund -> Entity (LLC) -> Property -> Unit; Tenant -> Property/Unit.
+   An entity can sit under more than one fund or under a parent entity
+   (holding layers), each link with an optional ownership %.            */
+const REL = {
+  fundLinks: e => e.funds || [],                         // [{fundId, pct}]
+  entitiesOfFund(fundId) {
+    const direct = DB.where("entities", e => REL.fundLinks(e).some(l => l.fundId === fundId));
+    const seen = new Set(direct.map(e => e.id)); const out = [...direct];
+    for (let i = 0; i < out.length; i++) DB.where("entities", c => c.parentEntityId === out[i].id && !seen.has(c.id)).forEach(c => { seen.add(c.id); out.push(c); });
+    return out;
+  },
+  fundsOfEntity(e) {
+    if (!e) return [];
+    const f = REL.fundLinks(e).map(l => DB.get("funds", l.fundId)).filter(Boolean);
+    if (!f.length && e.parentEntityId) return REL.fundsOfEntity(DB.get("entities", e.parentEntityId));
+    return f;
+  },
+  propertiesOfEntity: id => DB.where("properties", p => p.entityId === id),
+  propertiesOfFund(fundId) { const ids = new Set(REL.entitiesOfFund(fundId).map(e => e.id)); return DB.where("properties", p => ids.has(p.entityId)); },
+  entityOf: p => DB.get("entities", p.entityId),
+  fundsOfProperty: p => REL.fundsOfEntity(REL.entityOf(p)),
+  fundNames: p => REL.fundsOfProperty(p).map(f => f.name).join(", "),
+  unitsOf: pid => DB.where("units", u => u.propertyId === pid),
+  tenantsOf: pid => DB.where("tenants", t => t.propertyId === pid),
+  tenantOfUnit: u => DB.all("tenants").find(t => t.propertyId === u.propertyId && norm(t.suite) === norm(u.unit) && isActiveLease(t)),
+  arOfTenant: t => DB.all("arAging").filter(a => (t.code && a.tenantCode === t.code) || (!a.tenantCode && a.tenantName === t.name && a.propertyId === t.propertyId)),
+  arOfProperty: pid => DB.where("arAging", a => a.propertyId === pid),
+  user: id => DB.get("users", id),
+  userName: id => DB.get("users", id)?.name || "—",
+  listingsOf: pid => DB.where("listings", l => l.propertyId === pid),
+  activityOf: lid => DB.where("leasingActivity", a => a.listingId === lid).sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.createdAt || "").localeCompare(a.createdAt || "")),
+};
+
+const norm = s => String(s ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+const today = () => new Date().toISOString().slice(0, 10);
+function isActiveLease(t) { return !t.leaseEnd || t.leaseEnd >= today(); }
+function daysUntil(d) { if (!d) return null; return Math.round((new Date(d) - new Date(today())) / 86400000); }
+function daysSince(d) { if (!d) return null; return Math.round((new Date(today()) - new Date(d.slice(0, 10))) / 86400000); }
+
+/* ---------------- Metrics (shared by dashboard and detail pages) ---------------- */
+const M = {
+  propertyStats(p) {
+    const units = REL.unitsOf(p.id);
+    const area = units.reduce((s, u) => s + (+u.area || 0), 0) || (+p.totalArea || 0);
+    const leasedUnits = units.filter(u => u.status === "Leased");
+    const leasedArea = leasedUnits.reduce((s, u) => s + (+u.area || 0), 0);
+    const vacantUnits = units.filter(u => u.status !== "Leased");
+    const rent = units.length ? leasedUnits.reduce((s, u) => s + (+u.monthlyRent || 0), 0) : REL.tenantsOf(p.id).filter(isActiveLease).reduce((s, t) => s + (+t.monthlyRent || 0), 0);
+    const ar = REL.arOfProperty(p.id);
+    return {
+      units: units.length, leasedUnits: leasedUnits.length, vacantUnits: vacantUnits.length,
+      // Occupancy needs unit detail; a property with no units loaded is left out rather than counted as vacant.
+      area, leasedArea, vacantArea: units.length ? Math.max(0, area - leasedArea) : 0, occArea: units.length ? area : 0,
+      occupancy: !units.length ? null : area ? leasedArea / area : leasedUnits.length / units.length,
+      rent, arTotal: ar.reduce((s, a) => s + (+a.total || 0), 0), ar30: ar.reduce((s, a) => s + M.over30(a), 0),
+      value: +p.appraisedValue || +p.purchasePrice || 0,
+    };
+  },
+  over30: a => (+a.d31_60 || 0) + (+a.d61_90 || 0) + (+a.d90plus || 0),
+  rollup(props) {
+    const s = props.map(p => M.propertyStats(p));
+    const area = s.reduce((a, x) => a + x.area, 0), occArea = s.reduce((a, x) => a + x.occArea, 0), leased = s.reduce((a, x) => a + x.leasedArea, 0);
+    return {
+      count: props.length, active: props.filter(p => p.status !== "Sold").length,
+      units: s.reduce((a, x) => a + x.units, 0), vacantUnits: s.reduce((a, x) => a + x.vacantUnits, 0),
+      area, leasedArea: leased, vacantArea: Math.max(0, occArea - leased), occupancy: occArea ? leased / occArea : null,
+      withUnits: s.filter(x => x.units).length,
+      rent: s.reduce((a, x) => a + x.rent, 0), arTotal: s.reduce((a, x) => a + x.arTotal, 0), ar30: s.reduce((a, x) => a + x.ar30, 0),
+      value: s.reduce((a, x) => a + x.value, 0),
+    };
+  },
+  listingType(p) {
+    const l = REL.listingsOf(p.id).filter(x => !x.closed);
+    const lease = !!p.listForLease || l.some(x => x.pipeline === "lease"), sale = !!p.listForSale || l.some(x => x.pipeline === "sale");
+    return lease && sale ? "both" : lease ? "lease" : sale ? "sale" : null;
+  },
+};
+
+/* ---------------- Financials from Yardi trial balance ----------------
+   Rows: {ownerType:'property'|'entity', ownerId, period:'YYYY-MM', account, accountName, beginning, debit, credit, ending}
+   Account ranges: 1xxx assets, 2xxx liabilities, 3xxx equity, 4xxx income, 5xxx-9xxx expenses.
+   Yardi signs: income and liabilities are negative (credits).                       */
+const FIN = {
+  rows(ownerType, ids, period) {
+    const t = ownerType === "entity" ? "entityFinancials" : "propertyFinancials";
+    const set = new Set(ids);
+    return DB.where(t, r => set.has(r.ownerId) && (!period || r.period === period));
+  },
+  periods(ownerType, ids) {
+    const t = ownerType === "entity" ? "entityFinancials" : "propertyFinancials";
+    const set = new Set(ids);
+    return [...new Set(DB.where(t, r => set.has(r.ownerId)).map(r => r.period))].sort().reverse();
+  },
+  cls(acct) {
+    const n = parseInt(String(acct).replace(/\D/g, "").slice(0, 4), 10);
+    if (n < 2000) return "Assets"; if (n < 3000) return "Liabilities"; if (n < 4000) return "Equity";
+    if (n < 5000) return "Income"; if (n < 7000) return "Operating Expenses"; return "Other Expenses";
+  },
+  /* Combines rows by account. Returns {statement: {...}, totals} */
+  summarize(rows) {
+    const by = new Map();
+    rows.forEach(r => {
+      const k = r.account; const x = by.get(k) || { account: r.account, name: r.accountName, ending: 0, period: 0 };
+      x.ending += +r.ending || 0; x.period += (+r.debit || 0) - (+r.credit || 0); by.set(k, x);
+    });
+    const lines = [...by.values()].sort((a, b) => String(a.account).localeCompare(String(b.account)));
+    const grp = c => lines.filter(l => FIN.cls(l.account) === c);
+    const sum = (arr, f) => arr.reduce((s, l) => s + l[f], 0);
+    const inc = grp("Income"), opx = grp("Operating Expenses"), oth = grp("Other Expenses");
+    const totals = {
+      incomeYTD: -sum(inc, "ending"), incomeMTD: -sum(inc, "period"),
+      opexYTD: sum(opx, "ending"), opexMTD: sum(opx, "period"),
+      otherYTD: sum(oth, "ending"), otherMTD: sum(oth, "period"),
+      assets: sum(grp("Assets"), "ending"), liabilities: -sum(grp("Liabilities"), "ending"), equity: -sum(grp("Equity"), "ending"),
+    };
+    totals.noiYTD = totals.incomeYTD - totals.opexYTD; totals.noiMTD = totals.incomeMTD - totals.opexMTD;
+    totals.netYTD = totals.noiYTD - totals.otherYTD; totals.netMTD = totals.noiMTD - totals.otherMTD;
+    totals.cash = sum(lines.filter(l => /^10[0-4]/.test(l.account)), "ending");
+    return { lines, grp, totals };
+  },
+};
+
+/* ---------------- Current user & permissions ----------------
+   Shared mode: the signed-in email is matched to Mon Ami Users.
+   Browser-only mode: the user is picked in the header.                */
+const AUTH = {
+  get email() { return SHARED ? DB.backend.session?.user?.email || null : null; },
+  get current() {
+    if (SHARED) return DB.all("users").find(u => norm(u.email) === norm(this.email)) || { id: null, name: this.email || "Guest", role: "Viewer" };
+    return DB.get("users", localStorage.getItem("monami-user")) || DB.all("users")[0] || { id: null, name: "Guest", role: "Admin" };
+  },
+  set(id) { localStorage.setItem("monami-user", id); },
+  isAdmin() { return (this.current.role || "") === "Admin"; },
+  signOut() { return DB.backend.client.auth.signOut(); },
+};
+const ROLES = ["Admin", "Asset Manager", "Property Manager", "Leasing Rep", "Accounting", "Viewer"];
