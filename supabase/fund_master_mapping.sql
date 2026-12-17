@@ -2,6 +2,8 @@
 -- Run in Supabase: SQL Editor > New query > paste this whole file > Run.
 -- Safe to run more than once. Records that already exist (matched by name, or by
 -- Yardi property code) keep their id and any other details; only the links are set.
+-- Each property is stamped with masterListName (its name in the Fund Master List), so
+-- the script still finds it after a Yardi upload renames it or adds its code.
 -- The Fund Master List is treated as the source of truth for:
 --   * which fund(s) each LLC belongs to (entity.funds; ownership % kept if already entered)
 --   * which LLC owns each property (property.entityId)
@@ -1557,16 +1559,21 @@ begin
     select coalesce(jsonb_agg(fmap->>k), '[]'::jsonb) into links from jsonb_array_elements_text(x->'funds') k;
     select id into rid from public.records
       where table_name = 'properties'
-        and ((x->>'code' is not null and (id = x->>'code' or lower(data->>'code') = x->>'code'))
+        and (lower(data->>'masterListName') = lower(x->>'name')
+             or (x->>'code' is not null and (id = x->>'code' or lower(data->>'code') = x->>'code'))
              or lower(trim(data->>'name')) = lower(x->>'name'))
-      order by (id = coalesce(x->>'code', '')) desc limit 1;
+      order by (lower(data->>'masterListName') = lower(x->>'name')) is true desc,
+               (id = coalesce(x->>'code', '')) desc
+      limit 1;
     rid := coalesce(rid, x->>'key');
     insert into public.records (table_name, id, data)
       values ('properties', rid, jsonb_build_object('id', rid, 'code', coalesce(x->>'code', ''), 'name', x->>'name',
-              'address', x->>'name', 'status', 'Active', 'entityId', emap->>(x->>'entity'), 'fundIds', links))
+              'address', x->>'name', 'status', 'Active', 'entityId', emap->>(x->>'entity'), 'fundIds', links,
+              'masterListName', x->>'name'))
     on conflict (table_name, id) do update
       set data = public.records.data
-                 || jsonb_build_object('id', rid, 'entityId', emap->>(x->>'entity'), 'fundIds', links)
+                 || jsonb_build_object('id', rid, 'entityId', emap->>(x->>'entity'), 'fundIds', links,
+                                       'masterListName', x->>'name')
                  || case when coalesce(public.records.data->>'code', '') = '' and x->>'code' is not null
                          then jsonb_build_object('code', x->>'code') else '{}'::jsonb end,
           updated_at = now();
