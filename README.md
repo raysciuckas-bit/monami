@@ -38,7 +38,9 @@ Upload in this order. Re-uploading a newer file updates matching records.
 1. Mon Ami Users
 2. **Fund Master List** (`Funds` tab + one tab per fund with `LLC | Property`): creates
    funds, entities and properties. An LLC listed under two funds shows in both.
-3. Properties (code, address, type, area, asset/property manager, values, broker)
+3. Properties: the Yardi commercial property list (`Property | City | State | Zip Code | ... | Total Area`)
+   is recognized as is, or use the Properties template (code, address, type, area,
+   asset/property manager, values, broker)
 4. Units, then Tenants (from the Yardi rent roll)
 5. Collections AR: Yardi aging report (all collector tabs at once)
 6. Financials: Yardi **Trial Balance** per property or ownership entity per month

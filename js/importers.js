@@ -32,6 +32,8 @@ const FIELDS = {
     ["zip", "Zip", ["zip", "zipcode", "zip code", "property zipcode"]],
     ["type", "Type", ["type", "property type", "asset type"]],
     ["totalArea", "Total Area (SF)", ["total area", "area", "sf", "rentable area"], "num"],
+    ["spaces", "Spaces", ["spaces", "total spaces", "number of spaces"], "num"],
+    ["market", "Market", ["market"]],
     ["assetManager", "Asset Manager", ["asset manager", "am"]],
     ["propertyManager", "Property Manager", ["property manager", "pm"]],
     ["entity", "Entity (Owner LLC)", ["entity", "owner", "owning entity", "llc", "ownership entity"]],
@@ -142,6 +144,7 @@ function detectFormat(sheets) {
   if (names.includes("funds") && sheets.find(s => s.name.toLowerCase() === "funds").rows.some(r => /fund/i.test(String(r[0])))) return "fundMaster";
   if (names.includes("trial balance") || firstCells.some(c => c.includes("trial balance"))) return "trialBalance";
   if (sheets.some(s => s.rows.slice(0, 5).some(r => r.some(c => /charged to code/i.test(c)) && r.some(c => /total owed/i.test(c))))) return "yardiAging";
+  if (sheets.some(s => s.rows.slice(0, 5).some(r => r.some(c => /^property$/i.test(String(c).trim())) && r.some(c => /^total area$/i.test(String(c).trim())) && r.some(c => /^available spaces$/i.test(String(c).trim()))))) return "yardiPropertyList";
   return "generic";
 }
 
@@ -292,3 +295,57 @@ function parseYardiAging(sheets) {
   });
   return recs;
 }
+
+/* ---------- Yardi commercial property list ----------
+   One row per Yardi property. Some cells hold several values on separate lines:
+   Property = "name / p0000244 / address", Total Area = "20,104 area / 2 Spaces".
+   Vacant area, occupancy, risk, pipeline and activity columns are ignored: occupancy
+   comes from units and tenants. Rows that are an LLC's own books (name ends in LLC,
+   no area) are entities, not properties: their Yardi codes are saved on the entity. */
+function parseYardiPropertyList(sheets) {
+  const out = { properties: [], entities: [], notes: [] };
+  sheets.forEach(s => {
+    const hi = s.rows.findIndex(r => r.some(c => /^total area$/i.test(String(c).trim())));
+    if (hi < 0) return;
+    const h = s.rows[hi].map(c => norm(c)), col = name => h.indexOf(name);
+    const iP = col("property"), iC = col("city"), iS = col("state"), iZ = col("zip code"), iM = col("market"), iA = col("total area");
+    const val = (r, i) => { const v = i < 0 ? "" : clean.str(r[i]); return v === "-" ? "" : v; };
+    s.rows.slice(hi + 1).forEach(r => {
+      const parts = clean.str(r[iP]).split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+      if (!parts.length) return;
+      const ci = parts.findIndex(x => /^p\d{6,8}$/i.test(x));
+      const code = ci >= 0 ? parts[ci].toLowerCase() : codeIn(parts.join(" "));
+      const name = parts[0], address = (ci >= 0 ? parts[ci + 1] : parts[1]) || name;
+      const area = clean.str(r[iA]);
+      const totalArea = clean.num((area.match(/([\d,.]+)\s*area/i) || [])[1]) || 0;
+      const spaces = clean.num((area.match(/([\d,.]+)\s*spaces?/i) || [])[1]) || 0;
+      if (!code) { out.notes.push(`"${name}" has no Yardi property code and was skipped.`); return; }
+      if (/\bLLC\b/i.test(name) && !totalArea && !spaces) { out.entities.push({ name, code }); return; }
+      let zip = val(r, iZ); if (/^\d{4}$/.test(zip)) zip = "0" + zip;
+      if (zip && !/^\d{5}(-\d{4})?$/.test(zip)) out.notes.push(`${name} (${code}): zip code "${zip}" looks wrong. It was saved as is; fix it on the property.`);
+      out.properties.push({ code, name, address, city: val(r, iC), state: val(r, iS), zip, market: val(r, iM), totalArea, spaces });
+    });
+  });
+  return out;
+}
+/* Updates properties by Yardi code (or name) and adds missing ones; other fields are kept. */
+function commitYardiPropertyList(parsed) {
+  let added = 0, updated = 0, codes = 0;
+  const unmatched = [];
+  parsed.properties.forEach(p => {
+    const ex = findProperty(p.code) || DB.all("properties").find(x => !x.code && norm(x.name) === norm(p.name));
+    const o = { ...p }; Object.keys(o).forEach(k => { if (o[k] === "" || o[k] == null) delete o[k]; });
+    if (ex) { DB.upsert("properties", { ...o, id: ex.id }); updated++; }
+    else { DB.upsert("properties", { ...o, id: p.code, status: "Active" }); added++; }
+  });
+  parsed.entities.forEach(e => {
+    const ex = findEntity(e.name);
+    if (!ex) { unmatched.push(`${e.name} (${e.code})`); return; }
+    if (!ex.code) { DB.upsert("entities", { ...ex, code: e.code }); codes++; }
+  });
+  const msgs = [`${updated} properties updated and ${added} added. Vacant area and occupancy were not changed: they will come from units and tenants.`];
+  if (parsed.entities.length) msgs.push(`${parsed.entities.length} rows were LLC books rather than properties. ${codes} matching entities got their Yardi code.`);
+  if (unmatched.length) msgs.push(`These LLCs aren't in Entities yet, so they were left out: ${unmatched.join(", ")}.`);
+  return msgs.concat(parsed.notes);
+}
+
