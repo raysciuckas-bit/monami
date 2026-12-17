@@ -4,6 +4,6 @@
    Both values are in Supabase: Project Settings > API (the "anon public" key is meant
    to be public; access is enforced by the row-level security in supabase/schema.sql). */
 window.MONAMI_CONFIG = {
-  supabaseUrl: "",
-  supabaseAnonKey: "",
+  supabaseUrl: "https://jqevsbngenbjvxlxkzdy.supabase.co",
+  supabaseAnonKey: "sb_publishable_q6qup8QfCOpu1TXvbTZsxA_wOvhmJAs",
 };

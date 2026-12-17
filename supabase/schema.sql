@@ -16,6 +16,11 @@ create index if not exists records_table_idx on public.records (table_name);
 
 alter table public.records enable row level security;
 
+-- Newer Supabase projects don't expose new tables automatically. Signed-in users get
+-- table access here; the row-level security policies below decide which rows.
+grant select, insert, update, delete on public.records to authenticated;
+revoke all on public.records from anon;
+
 -- Is the signed-in person a Mon Ami user with the Admin role?
 create or replace function public.is_admin() returns boolean
 language sql stable security definer set search_path = public as $$
