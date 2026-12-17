@@ -12,7 +12,7 @@ PAGES.uploads = () => {
         <div style="font-size:15px;font-weight:700;color:var(--navy)">Drop a file here</div>
         <div style="margin:6px 0 12px">or</div>
         <label class="btn gold" style="display:inline-block">Choose file<input type="file" accept=".csv,.xlsx,.xls,.xlsm" style="display:none" onchange="handleUpload(this.files[0]);this.value=''"></label>
-        <div class="hint" style="margin-top:12px">Recognized automatically: Fund Master List, Yardi Trial Balance (property or entity), Yardi AR aging.<br>Other files are matched to a database by their column headers.</div>
+        <div class="hint" style="margin-top:12px">Recognized automatically: Fund Master List, Yardi commercial property list, Yardi Trial Balance (property or entity), Yardi AR aging.<br>Other files are matched to a database by their column headers.</div>
       </div>
       ${UP ? `<div style="margin-top:18px">${uploadPanel()}</div>` : ""}`)}
   </div><div>
@@ -39,6 +39,7 @@ async function handleUpload(file) {
     UP = { fileName: file.name, sheets, format, mode: "merge" };
     if (format === "fundMaster") UP.parsed = parseFundMaster(sheets);
     else if (format === "trialBalance") { UP.parsed = parseTrialBalance(sheets); const t = UP.parsed; const prop = findProperty(t.pcode) || findProperty(t.propertyName); UP.target = prop || t.pcode ? "property" : "entity"; UP.ownerId = UP.target === "property" ? prop?.id : findEntity(t.entityName)?.id; }
+    else if (format === "yardiPropertyList") UP.parsed = parseYardiPropertyList(sheets);
     else if (format === "yardiAging") { UP.parsed = parseYardiAging(sheets); UP.asOf = today(); UP.mode = "replace"; }
     else { UP.sheetIdx = sheets.findIndex(s => s.rows.length > 1); if (UP.sheetIdx < 0) UP.sheetIdx = 0; guessTable(); }
   } catch (e) { UP = null; toast(e.message); console.error(e); }
@@ -61,6 +62,12 @@ function uploadPanel() {
     return head + `recognized as the Fund Master List.</div><div class="info-grid">${info("Funds", num(p.funds.length))}${info("Entities (LLCs)", num(new Set(p.entities.map(e => e.name)).size))}${info("Properties", num(p.properties.length))}${info("With Yardi code", num(p.properties.filter(x => x.code).length))}</div>
       ${p.notes.map(n => `<div class="notice bad" style="margin-top:8px">${esc(n)}</div>`).join("")}
       <div class="hint" style="margin:10px 0">Funds, entities and properties are added or matched by name and code. Existing records are kept.</div>${uploadButtons()}`;
+  }
+  if (UP.format === "yardiPropertyList") {
+    const p = UP.parsed, known = p.properties.filter(x => findProperty(x.code)).length;
+    return head + `recognized as a Yardi commercial property list.</div><div class="info-grid">${info("Properties", num(p.properties.length))}${info("Already in the app", num(known))}${info("New", num(p.properties.length - known))}${info("LLC rows (saved as entity codes)", num(p.entities.length))}</div>
+      ${p.notes.map(n => `<div class="notice bad" style="margin-top:8px">${esc(n)}</div>`).join("")}
+      <div class="hint" style="margin:10px 0">Updates name, address, city, state, zip, market, total area and spaces, matched by Yardi code. Vacant area and occupancy in the file are ignored.</div>${uploadButtons()}`;
   }
   if (UP.format === "trialBalance") {
     const t = UP.parsed;
@@ -102,6 +109,7 @@ async function commitUpload() {
   try {
     let msgs = [];
     if (UP.format === "fundMaster") { msgs = await commitFundMaster(UP.parsed); await DB.commitBatch(); }
+    else if (UP.format === "yardiPropertyList") { msgs = commitYardiPropertyList(UP.parsed); await DB.commitBatch(); }
     else if (UP.format === "trialBalance") {
       const t = UP.parsed, table = UP.target === "property" ? "propertyFinancials" : "entityFinancials";
       if (UP.target === "property" && t.pcode) { const p = DB.get("properties", UP.ownerId); if (p && !p.code) DB.upsert("properties", { ...p, code: t.pcode }); }
