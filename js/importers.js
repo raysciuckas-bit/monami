@@ -311,7 +311,7 @@ function parseYardiPropertyList(sheets) {
     const iP = col("property"), iC = col("city"), iS = col("state"), iZ = col("zip code"), iM = col("market"), iA = col("total area");
     const val = (r, i) => { const v = i < 0 ? "" : clean.str(r[i]); return v === "-" ? "" : v; };
     s.rows.slice(hi + 1).forEach(r => {
-      const parts = clean.str(r[iP]).split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+      const parts = clean.str(r[iP]).split(/\r?\n/).map(x => x.trim().replace(/[,;]+$/, "").trim()).filter(Boolean);
       if (!parts.length) return;
       const ci = parts.findIndex(x => /^p\d{6,8}$/i.test(x));
       const code = ci >= 0 ? parts[ci].toLowerCase() : codeIn(parts.join(" "));
@@ -328,12 +328,35 @@ function parseYardiPropertyList(sheets) {
   });
   return out;
 }
-/* Updates properties by Yardi code (or name) and adds missing ones; other fields are kept. */
+/* Address key for matching names written differently in different lists:
+   "1203 North Hobart St" = "1203 North Hobart", "1301 S Wabash Ave - Commercial" = "1301 S Wabash ave". */
+const ADDR_ABBR = { avenue: "ave", street: "st", road: "rd", drive: "dr", boulevard: "blvd", highway: "hwy", parkway: "pkwy", west: "w", east: "e", north: "n", south: "s" };
+const addrKey = s => (String(s || "").toLowerCase().replace(/\(.*?\)/g, " ").replace(/-\s*commercial.*$/, " ").match(/[a-z0-9]+/g) || []).map(w => ADDR_ABBR[w] || w).join(" ");
+const residentialOnly = p => /residential/i.test(p.name) && !/commercial/i.test(p.name);
+/* Finds the property a Yardi row belongs to among properties that have no Yardi code yet
+   (e.g. from the Fund Master List). Tries, in order: same address key, one key starting
+   with the other, then a shared street number plus street name. A step is used only
+   when it finds exactly one property, so a guess never lands on the wrong building.  */
+function matchUncodedProperty(p, taken) {
+  const pool = DB.all("properties").filter(x => !x.code && !taken.has(x.id) && !residentialOnly(x));
+  const mine = [addrKey(p.name), addrKey(p.address)].filter(Boolean);
+  const keys = x => [addrKey(x.name), addrKey(x.address)].filter(Boolean);
+  const words = k => k.split(" ");
+  const tests = [
+    x => keys(x).some(k => mine.includes(k)),
+    x => keys(x).some(k => mine.some(m => (m.startsWith(k + " ") || k.startsWith(m + " ")) && /^\d/.test(k))),
+    x => keys(x).some(k => mine.some(m => { const a = words(m), b = words(k); return a.some(w => /^\d+$/.test(w) && b.includes(w)) && a.some(w => /^[a-z]{4,}$/.test(w) && !Object.values(ADDR_ABBR).includes(w) && b.includes(w)); })),
+  ];
+  for (const t of tests) { const hit = pool.filter(t); if (hit.length === 1) return hit[0]; if (hit.length > 1) return null; }
+  return null;
+}
+/* Updates properties by Yardi code (or a matching address) and adds missing ones; other fields are kept. */
 function commitYardiPropertyList(parsed) {
   let added = 0, updated = 0, codes = 0;
-  const unmatched = [];
+  const unmatched = [], taken = new Set(), newOnes = [];
   parsed.properties.forEach(p => {
-    const ex = findProperty(p.code) || DB.all("properties").find(x => !x.code && norm(x.name) === norm(p.name));
+    const ex = findProperty(p.code) || matchUncodedProperty(p, taken);
+    if (ex) taken.add(ex.id); else newOnes.push(`${p.name} (${p.code})`);
     const o = { ...p }; Object.keys(o).forEach(k => { if (o[k] === "" || o[k] == null) delete o[k]; });
     if (ex) { DB.upsert("properties", { ...o, id: ex.id }); updated++; }
     else { DB.upsert("properties", { ...o, id: p.code, status: "Active" }); added++; }
@@ -344,6 +367,7 @@ function commitYardiPropertyList(parsed) {
     if (!ex.code) { DB.upsert("entities", { ...ex, code: e.code }); codes++; }
   });
   const msgs = [`${updated} properties updated and ${added} added. Vacant area and occupancy were not changed: they will come from units and tenants.`];
+  if (newOnes.length) msgs.push(`Not found in the app, so added without an LLC or fund: ${newOnes.join(", ")}.`);
   if (parsed.entities.length) msgs.push(`${parsed.entities.length} rows were LLC books rather than properties. ${codes} matching entities got their Yardi code.`);
   if (unmatched.length) msgs.push(`These LLCs aren't in Entities yet, so they were left out: ${unmatched.join(", ")}.`);
   return msgs.concat(parsed.notes);

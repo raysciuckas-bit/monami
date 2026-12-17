@@ -64,10 +64,10 @@ function uploadPanel() {
       <div class="hint" style="margin:10px 0">Funds, entities and properties are added or matched by name and code. Existing records are kept.</div>${uploadButtons()}`;
   }
   if (UP.format === "yardiPropertyList") {
-    const p = UP.parsed, known = p.properties.filter(x => findProperty(x.code)).length;
+    const p = UP.parsed, taken = new Set(), known = p.properties.filter(x => { const ex = findProperty(x.code) || matchUncodedProperty(x, taken); if (ex) taken.add(ex.id); return ex; }).length;
     return head + `recognized as a Yardi commercial property list.</div><div class="info-grid">${info("Properties", num(p.properties.length))}${info("Already in the app", num(known))}${info("New", num(p.properties.length - known))}${info("LLC rows (saved as entity codes)", num(p.entities.length))}</div>
       ${p.notes.map(n => `<div class="notice bad" style="margin-top:8px">${esc(n)}</div>`).join("")}
-      <div class="hint" style="margin:10px 0">Updates name, address, city, state, zip, market, total area and spaces, matched by Yardi code. Vacant area and occupancy in the file are ignored.</div>${uploadButtons()}`;
+      <div class="hint" style="margin:10px 0">Updates name, Yardi code, address, city, state, zip, market, total area and spaces. Properties are matched by Yardi code, or by address when the app has no code for them yet; their LLC and fund stay as they are. Vacant area and occupancy in the file are ignored.</div>${uploadButtons()}`;
   }
   if (UP.format === "trialBalance") {
     const t = UP.parsed;
