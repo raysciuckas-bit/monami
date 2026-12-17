@@ -113,12 +113,49 @@ const UPLOADABLE = ["funds", "entities", "properties", "units", "tenants", "user
 
 /* ---------- File reading ---------- */
 async function readWorkbook(file) {
+  return workbookFrom(file.name, /\.(csv|txt)$/i.test(file.name) ? await file.text() : await file.arrayBuffer());
+}
+/* data: text for CSV, ArrayBuffer for Excel. */
+function workbookFrom(name, data) {
   if (typeof XLSX === "undefined") throw new Error("The spreadsheet reader didn't load. Check your internet connection and reload the page.");
   // CSV is read as plain text so account numbers like "2510-10" aren't mistaken for dates.
-  const wb = /\.(csv|txt)$/i.test(file.name)
-    ? XLSX.read(await file.text(), { type: "string", raw: true })
-    : XLSX.read(await file.arrayBuffer(), { type: "array", cellDates: true });
+  if (/\.(csv|txt)$/i.test(name)) return sheetsOf(XLSX.read(data, { type: "string", raw: true }));
+  // Month-end workbooks are large: when there is a Trial Balance tab, read only that tab (about 10x faster).
+  const names = XLSX.read(data, { type: "array", bookSheets: true }).SheetNames;
+  const tb = names.find(n => n.trim().toLowerCase() === "trial balance");
+  const wb = XLSX.read(data, tb ? { type: "array", cellDates: true, sheets: tb } : { type: "array", cellDates: true });
+  return names.map(n => ({ name: n, rows: wb.Sheets[n] ? XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: "" }) : [] }));
+}
+function sheetsOf(wb) {
   return wb.SheetNames.map(n => ({ name: n, rows: XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: "" }) }));
+}
+/* Several files at once, or .zip files (folders inside are fine): returns [{name, sheets}] for
+   every spreadsheet found. Files that can't be read come back with an error instead. */
+const SHEET_FILE = /\.(xlsx|xlsm|xls|csv)$/i;
+async function readManyWorkbooks(files) {
+  const out = [];
+  for (const f of files) {
+    if (/\.zip$/i.test(f.name)) {
+      if (typeof JSZip === "undefined") throw new Error("The zip reader didn't load. Check your internet connection and reload the page.");
+      const zip = await JSZip.loadAsync(await f.arrayBuffer());
+      const entries = Object.values(zip.files).filter(e => !e.dir && SHEET_FILE.test(e.name) && !/(^|\/)(__MACOSX|\.|~\$)/.test(e.name));
+      for (const [i, e] of entries.entries()) {
+        const name = e.name.split("/").pop();
+        if (entries.length > 5 && i % 10 === 0) toast(`Reading file ${i + 1} of ${entries.length}…`);
+        try { out.push({ name, sheets: workbookFrom(name, await e.async(/\.csv$/i.test(name) ? "string" : "arraybuffer")) }); }
+        catch (err) { out.push({ name, error: err.message }); }
+      }
+    } else if (SHEET_FILE.test(f.name)) {
+      try { out.push({ name: f.name, sheets: await readWorkbook(f) }); } catch (err) { out.push({ name: f.name, error: err.message }); }
+    } else out.push({ name: f.name, error: "Not a spreadsheet" });
+  }
+  return out;
+}
+/* Which property or entity a trial balance belongs to. */
+function trialBalanceOwner(t) {
+  const prop = findProperty(t.pcode) || findProperty(t.propertyName);
+  const target = prop || t.pcode ? "property" : "entity";
+  return { target, ownerId: target === "property" ? prop?.id || null : findEntity(t.entityName)?.id || null };
 }
 
 /* ---------- Value cleaning ---------- */
