@@ -10,6 +10,9 @@
 do $mapping$
 declare
   p jsonb := $fm${
+ "remove": [
+  "CHA Properties 82+16=98 Properties"
+ ],
  "funds": [
   {
    "key": "fund_mon_ami_partners_llc",
@@ -913,13 +916,6 @@ declare
    "funds": []
   },
   {
-   "key": "prop_cha_properties_82_16_98_properties",
-   "code": null,
-   "name": "CHA Properties 82+16=98 Properties",
-   "entity": "ent_harrison_cooper_llc_mohawk_north",
-   "funds": []
-  },
-  {
    "key": "prop_70_74_grandview_plaza_shopping_center",
    "code": null,
    "name": "70-74 Grandview Plaza Shopping Center",
@@ -1247,14 +1243,14 @@ declare
    "key": "prop_2630_s_throop",
    "code": null,
    "name": "2630 S Throop",
-   "entity": "ent_mon_ami_dream_chi_llc",
+   "entity": null,
    "funds": []
   },
   {
    "key": "prop_301_s_front_st",
    "code": null,
    "name": "301 S Front St",
-   "entity": "ent_mon_ami_dream_chi_llc",
+   "entity": null,
    "funds": []
   },
   {
@@ -1554,7 +1550,8 @@ begin
   end loop;
 
   -- 4. Properties and their owning LLC. A property with no LLC yet links straight
-  --    to its fund (fundIds) and keeps the LLC blank.
+  --    to its fund (fundIds) and keeps the LLC blank. A property the list puts under
+  --    two LLCs gets neither an LLC nor a fund until Ray confirms it.
   for x in select * from jsonb_array_elements(p->'properties') loop
     rid := null;
     select coalesce(jsonb_agg(fmap->>k), '[]'::jsonb) into links from jsonb_array_elements_text(x->'funds') k;
@@ -1574,6 +1571,16 @@ begin
                          then jsonb_build_object('code', x->>'code') else '{}'::jsonb end,
           updated_at = now();
   end loop;
+
+  -- 5. Family Holdings: LLCs only for now (how its properties split is not known yet).
+  delete from public.records
+    where table_name = 'properties'
+      and lower(trim(data->>'name')) in (select lower(v) from jsonb_array_elements_text(p->'remove') v);
+
+  -- 6. Remove placeholder LLCs from earlier imports that no longer own anything.
+  delete from public.records e
+    where e.table_name = 'entities' and e.data->>'name' like '%(LLC not specified)'
+      and not exists (select 1 from public.records pr where pr.table_name = 'properties' and pr.data->>'entityId' = e.id);
 end
 $mapping$;
 
