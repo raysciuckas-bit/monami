@@ -7,20 +7,20 @@
 <link rel="icon" href="assets/logo.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=202612162149">
+<link rel="stylesheet" href="css/app.css?v=202612171500">
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="config.js?v=202612162149"></script>
+<script src="config.js?v=202612171500"></script>
 </head>
 <body>
 <div class="app" id="app"><div class="placeholder">Loading…</div></div>
-<script src="js/db.js?v=202612162149"></script>
-<script src="js/ui.js?v=202612162149"></script>
-<script src="js/importers.js?v=202612162149"></script>
-<script src="js/financials.js?v=202612162149"></script>
-<script src="js/leasing.js?v=202612162149"></script>
-<script src="js/dashboard.js?v=202612162149"></script>
-<script src="js/admin.js?v=202612162149"></script>
+<script src="js/db.js?v=202612171500"></script>
+<script src="js/ui.js?v=202612171500"></script>
+<script src="js/importers.js?v=202612171500"></script>
+<script src="js/financials.js?v=202612171500"></script>
+<script src="js/leasing.js?v=202612171500"></script>
+<script src="js/dashboard.js?v=202612171500"></script>
+<script src="js/admin.js?v=202612171500"></script>
 <script>
 DB.init().then(render).catch(e => { document.getElementById("app").innerHTML = `<div class="placeholder"><h2>Couldn't open the database</h2><p>${esc(e.message)}</p></div>`; });
 </script>
