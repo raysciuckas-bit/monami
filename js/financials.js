@@ -279,6 +279,7 @@ function editProperty(id) {
     { k: "city", label: "City", value: p.city }, { k: "state", label: "State", value: p.state }, { k: "zip", label: "Zip", value: p.zip },
     { k: "type", label: "Type", value: p.type }, { k: "totalArea", label: "Total area (SF)", type: "number", value: p.totalArea },
     { k: "entityId", label: "Owning entity", type: "select", options: [["", "— None —"], ...DB.all("entities").map(e => [e.id, e.name]).sort((a, b) => a[1].localeCompare(b[1]))], value: p.entityId },
+    { k: "fundId", label: "Fund (only when no owning entity)", type: "select", options: [["", "— None —"], ...DB.all("funds").map(f => [f.id, f.name]).sort((a, b) => a[1].localeCompare(b[1]))], value: (p.fundIds || [])[0] },
     { k: "assetManagerId", label: "Asset manager", type: "select", options: userOptions(), value: p.assetManagerId },
     { k: "propertyManagerId", label: "Property manager", type: "select", options: userOptions(), value: p.propertyManagerId },
     { k: "purchasePrice", label: "Purchase price", type: "number", value: p.purchasePrice }, { k: "appraisedValue", label: "Appraised value", type: "number", value: p.appraisedValue },
@@ -286,6 +287,7 @@ function editProperty(id) {
   ], v => {
     if (!v.name) { toast("Name is required"); return false; }
     const nid = p.id || (v.code ? v.code.toLowerCase() : undefined);
+    v.fundIds = !v.entityId && v.fundId ? [v.fundId] : []; delete v.fundId;
     DB.upsert("properties", { ...p, ...v, id: nid }); toast("Property saved");
   });
 }

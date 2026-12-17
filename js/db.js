@@ -198,9 +198,10 @@ const REL = {
     return f;
   },
   propertiesOfEntity: id => DB.where("properties", p => p.entityId === id),
-  propertiesOfFund(fundId) { const ids = new Set(REL.entitiesOfFund(fundId).map(e => e.id)); return DB.where("properties", p => ids.has(p.entityId)); },
+  // A property with no owning LLC yet can link straight to its fund(s) via p.fundIds.
+  propertiesOfFund(fundId) { const ids = new Set(REL.entitiesOfFund(fundId).map(e => e.id)); return DB.where("properties", p => ids.has(p.entityId) || (!p.entityId && (p.fundIds || []).includes(fundId))); },
   entityOf: p => DB.get("entities", p.entityId),
-  fundsOfProperty: p => REL.fundsOfEntity(REL.entityOf(p)),
+  fundsOfProperty: p => p.entityId ? REL.fundsOfEntity(REL.entityOf(p)) : (p.fundIds || []).map(id => DB.get("funds", id)).filter(Boolean),
   fundNames: p => REL.fundsOfProperty(p).map(f => f.name).join(", "),
   unitsOf: pid => DB.where("units", u => u.propertyId === pid),
   tenantsOf: pid => DB.where("tenants", t => t.propertyId === pid),
