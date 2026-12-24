@@ -57,6 +57,8 @@ const ICON_PATHS = {
   tag: '<path d="M12.6 2.6A2 2 0 0 0 11.2 2H4a2 2 0 0 0-2 2v7.2a2 2 0 0 0 .6 1.4l8.7 8.7a2.4 2.4 0 0 0 3.4 0l6.6-6.6a2.4 2.4 0 0 0 0-3.4z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
   area: '<path d="M3 3h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM3 14h7v7H3z"/>',
   home: '<path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/>',
+  financials: '<path d="M3 3v18h18"/><path d="M7 16v-4M12 16V8M17 16v-6"/>',
+  book: '<path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/>',
   logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
 };
 const icon = (name, cls = "ico") => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON_PATHS[name] || ""}</svg>`;
@@ -150,19 +152,39 @@ const userOptions = (role, blank = "— Unassigned —") => [["", blank], ...DB.
 const fundOptions = () => DB.all("funds").map(f => [f.id, f.name]).sort((a, b) => a[1].localeCompare(b[1]));
 
 /* ---------------- Navigation & shell ---------------- */
-const NAV = [
+/* Sidebar: top-level menus (Financials has sub menus), then the Admin section pinned at the bottom. */
+const NAV_MAIN = [
   { key: "dashboard", label: "Dashboard", icon: "dashboard", sub: "Portfolio at a glance" },
   { key: "leasing", label: "Leasing & Sales", icon: "leasing", sub: "Lease and sale pipelines" },
   { key: "collections", label: "Collections", icon: "collections", sub: "AR and collections activity" },
-  { group: "Financials" },
-  { key: "funds", label: "Funds", icon: "funds", sub: "Funds and everything they hold" },
-  { key: "entities", label: "Entities", icon: "entities", sub: "LLCs and the properties they own" },
-  { key: "properties", label: "Properties", icon: "properties", sub: "Every property, unit and listing" },
-  { key: "tenants", label: "Tenants", icon: "tenants", sub: "Leases, rent and expirations" },
-  { group: "Admin" },
+  { key: "financials", label: "Financials", icon: "financials", children: [
+    { key: "funds", label: "Funds", icon: "funds", sub: "Funds and everything they hold" },
+    { key: "entities", label: "Entities", icon: "entities", sub: "LLCs and the properties they own" },
+    { key: "properties", label: "Properties", icon: "properties", sub: "Every property, unit and listing" },
+    { key: "tenants", label: "Tenants", icon: "tenants", sub: "Leases, rent and expirations" },
+  ] },
+  { key: "knowledge", label: "Knowledge Center", icon: "book", sub: "Mon Ami processes and SOPs" },
+];
+const NAV_ADMIN = [
   { key: "uploads", label: "Data Uploads", icon: "uploads", admin: 1, sub: "Load CSV and Excel files" },
   { key: "users", label: "Mon Ami Users", icon: "users", sub: "Team members and roles" },
 ];
+const NAV = [...NAV_MAIN.flatMap(n => n.children ? n.children : [n]), ...NAV_ADMIN];
+function toggleNavGroup(key) { const o = { ...(state.navOpen || {}) }; o[key] = !navGroupOpen(key); setState({ navOpen: o }); }
+function navGroupOpen(key) { const o = state.navOpen?.[key]; return o != null ? o : true; }
+function navButton(n, child) {
+  return `<button class="nav-btn ${child ? "child" : ""} ${state.page === n.key ? "active" : ""}" onclick="navTo('${n.key}')" title="${esc(n.label)}">${icon(n.icon)}<span class="nav-label">${esc(n.label)}</span></button>`;
+}
+function navHtml() {
+  const main = NAV_MAIN.map(n => {
+    if (!n.children) return navButton(n);
+    const open = navGroupOpen(n.key), hasActive = n.children.some(c => c.key === state.page);
+    return `<button class="nav-btn parent ${hasActive ? "has-active" : ""}" onclick="toggleNavGroup('${n.key}')" title="${esc(n.label)}">${icon(n.icon)}<span class="nav-label">${esc(n.label)}</span><span class="nav-caret ${open ? "open" : ""}">${icon("chevR", "ico sm")}</span></button>
+      ${open || !state.sidebarOpen ? `<div class="nav-children">${n.children.map(c => navButton(c, true)).join("")}</div>` : ""}`;
+  }).join("");
+  const admin = NAV_ADMIN.filter(n => !n.admin || AUTH.isAdmin());
+  return `<nav>${main}</nav><div class="nav-bottom"><div class="nav-group">Admin</div>${admin.map(n => navButton(n)).join("")}</div>`;
+}
 const PAGES = {}, PREVIEW = {}, FULL = {};
 
 function globalSearchResults(q) {
@@ -203,7 +225,6 @@ async function bootstrapAdmin() {
 function render() {
   const gate = authScreen(); if (gate) { document.getElementById("app").innerHTML = gate; return; }
   const s = state, me = AUTH.current;
-  const nav = NAV.filter(n => !n.admin || AUTH.isAdmin());
   const results = globalSearchResults(s.search);
   const focus = document.activeElement?.id;
   const cur = NAV.find(n => n.key === s.page) || NAV[0];
@@ -211,8 +232,7 @@ function render() {
   document.getElementById("app").innerHTML = `
     <div class="sidebar ${s.sidebarOpen ? "" : "collapsed"}">
       <div class="sidebar-logo"><div class="logo-mark">${icon("properties")}</div><div class="logo-text"><b>MON AMI</b><span>Real Estate ERP</span></div></div>
-      <nav>${nav.map(n => n.group ? `<div class="nav-group">${n.group}</div>`
-        : `<button class="nav-btn ${s.page === n.key ? "active" : ""}" onclick="navTo('${n.key}')" title="${n.label}">${icon(n.icon)}<span class="nav-label">${n.label}</span></button>`).join("")}</nav>
+      ${navHtml()}
       <div class="sidebar-foot"><button class="sidebar-toggle" onclick="setState({sidebarOpen:${!s.sidebarOpen}})" title="${s.sidebarOpen ? "Collapse" : "Expand"} menu">${icon(s.sidebarOpen ? "chevL" : "chevR")}${s.sidebarOpen ? `<span class="nav-label">Collapse</span>` : ""}</button></div>
     </div>
     <div class="main-wrap">
