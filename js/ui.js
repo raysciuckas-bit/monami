@@ -195,7 +195,7 @@ function globalSearchResults(q) {
     ...DB.all("entities").filter(e => hit(e.name) || hit(e.code)).map(e => ({ kind: "entity", id: e.id, label: e.name, sub: "Entity" })),
     ...DB.all("properties").filter(p => hit(p.name) || hit(p.code) || hit(p.address) || hit(p.city)).map(p => ({ kind: "property", id: p.id, label: p.name, sub: "Property · " + (p.code || "") })),
     ...DB.all("tenants").filter(t => hit(t.name) || hit(t.code)).map(t => ({ kind: "tenant", id: t.id, label: t.name, sub: "Tenant · " + (t.code || "") })),
-    ...(typeof kcVisible === "function" ? kcVisible() : []).filter(a => hit(a.title) || hit(a.summary)).map(a => ({ kind: "article", id: a.id, label: a.title, sub: a.type + " · Knowledge Center" })),
+    ...(typeof kcVisible === "function" ? kcVisible() : []).filter(a => hit(a.title) || hit(a.summary)).map(a => ({ kind: "article", id: a.id, label: a.title, sub: a.type + " · " + kcPathText(a.menuId) })),
   ].slice(0, 12);
 }
 

@@ -17,7 +17,7 @@ PAGES.uploads = () => {
       ${UP ? `<div style="margin-top:18px">${uploadPanel()}</div>` : ""}`)}
   </div><div>
     ${card("Databases", `<div class="data-table"><table><thead><tr><th>Database</th><th class="r">Records</th><th></th></tr></thead><tbody>
-      ${counts.map(([t, n]) => `<tr><td>${esc(TABLES[t])}</td><td class="r">${num(n)}</td><td class="r">${FIELDS[t] ? `<span class="link" onclick="downloadTemplate('${t}')">Template</span>` : `<span class="hint">${t === "collectionsActivity" || t === "leasingActivity" || t === "listings" || t === "knowledge" ? "Logged in app" : ""}</span>`}</td></tr>`).join("")}</tbody></table></div>
+      ${counts.map(([t, n]) => `<tr><td>${esc(TABLES[t])}</td><td class="r">${num(n)}</td><td class="r">${FIELDS[t] ? `<span class="link" onclick="downloadTemplate('${t}')">Template</span>` : `<span class="hint">${t === "collectionsActivity" || t === "leasingActivity" || t === "listings" || t.startsWith("knowledge") ? "Logged in app" : ""}</span>`}</td></tr>`).join("")}</tbody></table></div>
       <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn" onclick="exportAll()">Back up all data (JSON)</button><label class="btn">Restore backup<input type="file" accept=".json" style="display:none" onchange="restoreAll(this.files[0])"></label><button class="btn" style="color:var(--bad)" onclick="clearAllData()">Clear all data</button></div>`)}
     <div style="height:18px"></div>
     ${card("Upload order", `<ol style="font-size:13px;line-height:1.8;padding-left:18px">
@@ -205,7 +205,7 @@ async function restoreAll(file) {
   render();
 }
 async function clearAllData() {
-  if (!confirm("Delete all data in the app, including Knowledge Center articles? Download a backup first if you may need it. This can't be undone.")) return;
+  if (!confirm("Delete all data in the app, including Knowledge Center documents? Download a backup first if you may need it. This can't be undone.")) return;
   try { await DB.clearAll(); toast("All data cleared"); } catch (e) { console.error(e); toast("Couldn't clear all data: " + (e.message || e)); }
   render();
 }
