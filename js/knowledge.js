@@ -125,7 +125,7 @@ function kcEdit(id) {
         <div class="hint" style="margin-top:5px">Paste from Word or Google Docs keeps headings, steps and tables. Pictures aren't kept, so attach the original file if it has any.</div></div>
       <div class="form-row"><label>Attached files (up to 10 MB each)</label><div id="kc-files"></div><input type="file" multiple aria-label="Attach files" onchange="kcAddFiles(this)"></div>
     </div>
-    <div class="popup-foot"><button class="btn" onclick="kcCloseEditor()">Cancel</button><button class="btn gold" id="kc-save" onclick="kcSave()">Save</button></div></div>`;
+    <div class="popup-foot" style="position:sticky;bottom:0"><button class="btn" onclick="kcCloseEditor()">Cancel</button><button class="btn gold" id="kc-save" onclick="kcSave()">Save</button></div></div>`;
   // Escape closes the editor only, not the article behind it.
   el.addEventListener("keydown", e => { if (e.key === "Escape") { e.stopPropagation(); kcCloseEditor(); } });
   document.body.appendChild(el);
