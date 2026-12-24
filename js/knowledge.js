@@ -1,7 +1,8 @@
 /* =====================================================================
    Knowledge Center: Mon Ami processes and SOPs
    Everyone on the Mon Ami Users list can read published documents.
-   Admins write, upload, edit and delete them, and set up the menus.
+   Admins, and users with Edit access, write and upload them and set up menus.
+   Only Admins delete.
    knowledgeMenus: {name, parentId}, any number of tiers
    knowledge: {title, type, menuId, status, ownerId, summary, body (safe HTML),
                attachments and images:[{id,name,size,storagePath|dataUrl}],
@@ -9,6 +10,11 @@
    Pictures in the text are stored as files; the body only holds <img data-file="id">.
    ===================================================================== */
 const KC_TYPES = ["SOP", "Process"], KC_STATUS = ["Published", "Draft"], KC_MAX_MB = 25;
+
+/* Uses the per-section access set on Mon Ami Users where the app has it; otherwise only Admins write. */
+const kcCanEdit = () => AUTH.canEdit ? AUTH.canEdit("knowledge") : AUTH.isAdmin();
+const kcCanDelete = () => AUTH.canDelete ? AUTH.canDelete() : AUTH.isAdmin();
+if (typeof KIND_SECTION !== "undefined") KIND_SECTION.article = "knowledge";   // search results and full views follow that access too
 
 /* ---------------- Safe HTML ----------------
    Text pasted from Word, Google Docs or the web is reduced to plain formatting.
@@ -82,14 +88,14 @@ async function kcSaveMenu(name, parentId, id) {
   }
 }
 function kcEditMenu(id, parentId) {
-  if (!AUTH.isAdmin()) return;
+  if (!kcCanEdit()) return;
   const m = id ? kcMenu(id) : { parentId }; if (!m) return;
   openForm(id ? "Edit Menu" : "Add Menu", [{ k: "name", label: "Menu name", value: m.name },
     { k: "parentId", label: "Goes under", type: "select", options: [["", "Top level"], ...kcMenuOptions(id && kcBranch(id))], value: m.parentId }],
     async v => { const saved = await kcSaveMenu(v.name, v.parentId, id); if (!saved) return false; kcOpenTo(saved); }, { cols: 1 });
 }
 async function kcDeleteMenu(id) {
-  const m = kcMenu(id); if (!m || !AUTH.isAdmin()) return;
+  const m = kcMenu(id); if (!m || !kcCanDelete()) return;
   if (kcSubs(id).length || DB.where("knowledge", a => a.menuId === id).length) return toast("Move or delete its documents and submenus first");
   if (!confirm(`Delete the menu "${m.name}"?`)) return;
   await DB.remove("knowledgeMenus", id); setF("knowledge", "menu", m.parentId || "");
@@ -109,7 +115,7 @@ function kcTree() {
 }
 
 /* ---------------- Finding documents ---------------- */
-const kcVisible = () => DB.where("knowledge", a => a.status !== "Draft" || AUTH.isAdmin());
+const kcVisible = () => DB.where("knowledge", a => a.status !== "Draft" || kcCanEdit());
 function kcMatches(a, q) {
   const hay = norm([a.title, a.summary, kcPathText(a.menuId), a.type, REL.user(a.ownerId)?.name, (a.attachments || []).map(f => f.name).join(" "), kcText(a.body)].join(" "));
   return norm(q).split(" ").every(w => hay.includes(w));
@@ -120,9 +126,9 @@ function kcList() {
   const ids = menu && kcBranch(menu.id);
   const rows = all.filter(a => (f.q ? kcMatches(a, f.q) : ids ? ids.has(a.menuId) : f.menu === "none" ? !kcMenu(a.menuId) : true) && (!f.type || a.type === f.type));
   const title = f.q ? "Search results" : menu ? kcPathText(menu.id) : f.menu === "none" ? "Not in a menu" : "All documents";
-  const tools = menu && !f.q && AUTH.isAdmin() ? `<div style="display:flex;gap:8px"><button class="btn" onclick="kcEditMenu(null,'${esc(menu.id)}')">+ Submenu</button><button class="btn" onclick="kcEditMenu('${esc(menu.id)}')">Rename or move</button><button class="btn" style="color:var(--bad)" onclick="kcDeleteMenu('${esc(menu.id)}')">Delete</button></div>` : "";
+  const tools = menu && !f.q && kcCanEdit() ? `<div style="display:flex;gap:8px"><button class="btn" onclick="kcEditMenu(null,'${esc(menu.id)}')">+ Submenu</button><button class="btn" onclick="kcEditMenu('${esc(menu.id)}')">Rename or move</button>${kcCanDelete() ? `<button class="btn" style="color:var(--bad)" onclick="kcDeleteMenu('${esc(menu.id)}')">Delete</button>` : ""}</div>` : "";
   if (!rows.length) return card(title, all.length && (f.q || f.type) ? `<div class="empty">No documents match. Try a different word or clear the filters.</div>`
-    : `<div class="placeholder" style="padding:50px 20px"><h2>No documents ${menu ? "in this menu" : ""} yet</h2><p>${AUTH.isAdmin() ? "Upload a Word or PDF document, or write a new one." : "Mon Ami's processes and SOPs will show here once an admin publishes them."}</p></div>`, tools);
+    : `<div class="placeholder" style="padding:50px 20px"><h2>No documents ${menu ? "in this menu" : ""} yet</h2><p>${kcCanEdit() ? "Upload a Word or PDF document, or write a new one." : "Mon Ami's processes and SOPs will show here once an admin publishes them."}</p></div>`, tools);
   const groups = new Map(); rows.forEach(a => { const k = kcPathText(a.menuId); groups.set(k, [...(groups.get(k) || []), a]); });
   const paths = [...groups.keys()].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   return card(`${title} (${rows.length})`, paths.map(k => (paths.length > 1 || k !== title ? `<div class="section-title">${esc(k)}</div>` : "") +
@@ -136,7 +142,7 @@ function kcList() {
 function kcSearch(q) { state.f.knowledge = { ...F("knowledge"), q }; document.getElementById("kc-list").innerHTML = kcList(); }
 
 PAGES.knowledge = () => {
-  const f = F("knowledge"), admin = AUTH.isAdmin();
+  const f = F("knowledge"), admin = kcCanEdit();
   return `<div class="toolbar">
     <input id="kc-q" type="text" aria-label="Search processes and SOPs" placeholder="Search processes and SOPs" style="width:300px" value="${esc(f.q || "")}" oninput="kcSearch(this.value)">
     ${select(KC_TYPES, f.type, "setF('knowledge','type',this.value)", "SOPs and processes")}
@@ -158,7 +164,7 @@ FULL.article = id => {
         : `<div class="empty">${files.length ? "Open the attached file to read this document." : "Nothing written yet."}</div>`}</div></div>
     <div>${card("Details", `<div class="info-grid" style="grid-template-columns:1fr">${info("Menu", esc(kcPathText(a.menuId)))}${info("Type", esc(a.type))}${info("Status", esc(a.status))}${info("Owner", esc(REL.userName(a.ownerId)))}${info("Last updated", `${fmtDate(a.updatedAt)}${a.updatedByName ? " by " + esc(a.updatedByName) : ""}`)}</div>
       ${files.length ? `<div class="section-title">Attached files</div>${files.map(f => `<div class="feed-item"><span class="link" onclick="kcOpenFile('${esc(a.id)}','${esc(f.id)}')">${esc(f.name)}</span></div>`).join("")}` : ""}`)}</div></div>`,
-    AUTH.isAdmin() ? `<button class="btn" style="color:var(--bad)" onclick="kcDelete('${esc(a.id)}')">Delete</button><button class="btn gold" onclick="kcEdit('${esc(a.id)}')">Edit</button>` : "");
+    (kcCanDelete() ? `<button class="btn" style="color:var(--bad)" onclick="kcDelete('${esc(a.id)}')">Delete</button>` : "") + (kcCanEdit() ? `<button class="btn gold" onclick="kcEdit('${esc(a.id)}')">Edit</button>` : ""));
 };
 async function kcOpenFile(articleId, fileId) {
   const f = (DB.get("knowledge", articleId)?.attachments || []).find(x => x.id === fileId); if (!f) return;
@@ -167,7 +173,7 @@ async function kcOpenFile(articleId, fileId) {
   const a = document.createElement("a"); a.href = url; a.target = "_blank"; a.rel = "noopener"; if (f.dataUrl) a.download = f.name; a.click();
 }
 async function kcDelete(id) {
-  const a = DB.get("knowledge", id); if (!a || !AUTH.isAdmin() || !confirm(`Delete "${a.title}"? This can't be undone.`)) return;
+  const a = DB.get("knowledge", id); if (!a || !kcCanDelete() || !confirm(`Delete "${a.title}"? This can't be undone.`)) return;
   await DB.remove("knowledge", id); setState({ full: null });
 }
 
@@ -176,7 +182,7 @@ async function kcDelete(id) {
    the page underneath and wipes what's being typed.                              */
 let KC_ED = null;   // {id, orig, files and images: already stored, pending: new File[], newImages:[{id, blob}], saving}
 async function kcUpload(file) {
-  if (!file || !AUTH.isAdmin()) return;
+  if (!file || !kcCanEdit()) return;
   const ext = (file.name.match(/\.(\w+)$/) || [])[1]?.toLowerCase();
   if (ext === "doc") return toast("This is an older Word file. Save it as .docx in Word, then upload it.");
   if (ext !== "docx" && ext !== "pdf") return toast("Upload a Word (.docx) or PDF file");
@@ -190,7 +196,7 @@ async function kcUpload(file) {
 }
 /* up: text and pictures read from an uploaded file */
 function kcEdit(id, up) {
-  if (!AUTH.isAdmin() || KC_ED) return;
+  if (!kcCanEdit() || KC_ED) return;
   const a = id ? DB.get("knowledge", id) : { type: "SOP", status: "Published", ownerId: AUTH.current.id, menuId: F("knowledge").menu, title: up?.title, body: up?.html };
   if (!a) return;
   KC_ED = { id: id || uid("knowledge"), files: [...(a.attachments || [])], images: [...(a.images || [])], pending: up ? [up.file] : [], newImages: up?.images || [] };
