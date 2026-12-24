@@ -29,6 +29,7 @@ Plain HTML and JavaScript, no build step. Open `index.html` through any static w
 
 Permissions: every Mon Ami user can view everything and log leasing and sales activity
 (including assigning reps and brokers, uploading collateral and adding tenants).
+Everyone can read the Knowledge Center; only Admins can write to it.
 Only Admins can upload data files and edit funds, entities, users, financials and AR.
 
 ## Loading data (Admin → Data Uploads)
@@ -69,4 +70,7 @@ Each database also has a CSV template on the Data Uploads page.
 - `js/leasing.js` Leasing & Sales pipelines
 - `js/dashboard.js` landing dashboard
 - `js/admin.js` Data Uploads, Users, Collections placeholder
+- `js/knowledge.js` Knowledge Center: processes and SOPs, with attachments in the `collateral`
+  storage bucket. Drafts are hidden in the app from everyone but Admins, but the database
+  lets any Mon Ami user read them, so don't put confidential text in a draft
 - `supabase/schema.sql` shared database setup
