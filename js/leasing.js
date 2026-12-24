@@ -107,7 +107,7 @@ PAGES.leasing = () => {
   const filters = `<div class="toolbar">
       <div class="seg"><button class="${pipe === "lease" ? "on" : ""}" onclick="setF('leasing','pipeline','lease')">Lease pipeline (${leaseCount})</button><button class="${pipe === "sale" ? "on" : ""}" onclick="setF('leasing','pipeline','sale')">Sale pipeline (${saleCount})</button></div>
       <div class="seg"><button class="${view === "board" ? "on" : ""}" onclick="setF('leasing','view','board')">Board</button><button class="${view === "list" ? "on" : ""}" onclick="setF('leasing','view','list')">List</button></div>
-      <div class="page-actions"><button class="btn gold" onclick="pickPropertyToList()">+ List a property</button></div></div>
+      <div class="page-actions">${AUTH.canEdit("leasing") ? `<button class="btn gold" onclick="pickPropertyToList()">+ List a property</button>` : ""}</div></div>
     <div class="toolbar">
       <input placeholder="Search space, broker, tenant" value="${esc(fl.q || "")}" onchange="setF('leasing','q',this.value)" style="padding:7px 10px;border:1px solid var(--line);border-radius:7px;font-size:13px">
       ${select(fundOptions(), fl.fund, "setF('leasing','fund',this.value)", "All funds")}
@@ -159,9 +159,10 @@ PREVIEW.space = id => {
     <div class="info-grid" style="margin-top:12px">${info("Leasing Rep", esc(REL.userName(s.repId)))}${info("Broker", esc(s.broker.name || "—"))}${s.u ? info("Area", num(s.u.area) + " SF") + info("Asking Rent", money(s.u.monthlyRent)) : info("Asking Price", money(s.p.askingPrice)) + info("Fund", esc(REL.fundNames(s.p)))}
     ${s.tenant ? info("Current Tenant", esc(s.tenant.name)) + info("Lease End", fmtDate(s.tenant.leaseEnd)) : ""}</div>
     <div class="section-title">Recent activity</div>${s.acts.slice(0, 4).map(activityItem).join("") || `<div class="hint">No activity yet.</div>`}`,
-    `<button class="btn" onclick="addActivity('${esc(id)}','Note')">Add note</button><button class="btn" onclick="addActivity('${esc(id)}','Call')">Log call</button>` + fullBtn("space", id));
+    (AUTH.canEdit("leasing") ? `<button class="btn" onclick="addActivity('${esc(id)}','Note')">Add note</button><button class="btn" onclick="addActivity('${esc(id)}','Call')">Log call</button>` : "") + fullBtn("space", id));
 };
 function stageBar(s, clickable = true) {
+  clickable = clickable && AUTH.canEdit("leasing");
   const st = STAGES[s.pipeline], i = st.indexOf(s.stage);
   return `<div class="stages">${st.map((x, j) => `<div class="stage ${j < i ? "done" : j === i ? "cur" : ""}" ${clickable ? `onclick="setStage('${esc(s.id)}','${esc(x)}')" title="Set stage to ${esc(x)}"` : ""}>${esc(x)}</div>`).join("")}</div>`;
 }
@@ -175,37 +176,37 @@ function activityItem(a) {
 }
 FULL.space = id => {
   const s = spaceById(id); if (!s) return `<div class="fs-body">This space is no longer in the pipeline. <button class="btn" onclick="setState({full:null})">Close</button></div>`;
-  const l = s.listing, links = l.links || [], files = DB.where("files", f => f.listingId === id);
+  const l = s.listing, links = l.links || [], files = DB.where("files", f => f.listingId === id), ed = AUTH.canEdit("leasing");
   const fl = state.actFilter?.[id] || "";
   const acts = s.acts.filter(a => !fl || a.type === fl || (fl === "Milestones" && MILESTONES[s.pipeline].includes(a.type)));
   const counts = Object.fromEntries(MILESTONES[s.pipeline].map(m => [m, s.acts.filter(a => a.type === m).reduce((n, a) => n + (+a.count || 1), 0)]));
   const left = `
-    ${card("Pipeline stage", stageBar(s) + `<div class="hint">Click a stage to move this ${s.pipeline === "sale" ? "property" : "space"}. Logging a milestone below moves it forward automatically.</div>
+    ${card("Pipeline stage", stageBar(s) + (ed ? `<div class="hint">Click a stage to move this ${s.pipeline === "sale" ? "property" : "space"}. Logging a milestone below moves it forward automatically.</div>` : "") + `
       <div class="grid-${MILESTONES[s.pipeline].length > 4 ? 3 : 4}" style="margin-top:12px;gap:8px">${MILESTONES[s.pipeline].map(m => `<div class="info-item" style="text-align:center"><div class="info-label">${esc(m)}</div><div class="info-value" style="font-size:18px">${counts[m]}</div></div>`).join("")}</div>`)}
     <div style="height:18px"></div>
     ${card("Activity", `
-      <div class="toolbar" style="margin-bottom:8px">
+      ${ed ? `<div class="toolbar" style="margin-bottom:8px">
         ${MILESTONES[s.pipeline].map(m => `<button class="btn" onclick="addActivity('${esc(id)}','${esc(m)}')">+ ${esc(m)}</button>`).join("")}
-      </div>
-      <div class="toolbar"><button class="btn" onclick="addActivity('${esc(id)}','Note')">+ Broker note</button><button class="btn" onclick="addActivity('${esc(id)}','Call')">+ Call</button>
+      </div>` : ""}
+      <div class="toolbar">${ed ? `<button class="btn" onclick="addActivity('${esc(id)}','Note')">+ Broker note</button><button class="btn" onclick="addActivity('${esc(id)}','Call')">+ Call</button>` : ""}
         <span style="margin-left:auto">${select([["Milestones", "Milestones"], ...["Note", "Call", "Link", "Collateral", "Assignment", "Stage"].map(x => [x, x])], fl, `state.actFilter={...(state.actFilter||{}),'${esc(id)}':this.value};render()`, "All activity")}</span></div>
       ${acts.map(activityItem).join("") || `<div class="empty">No activity yet.</div>`}`)}`;
   const right = `
     ${card("Assignment", `<div class="info-grid">${info("Mon Ami Leasing Rep", esc(REL.userName(s.repId)))}${info("Broker", esc(s.broker.name || "—"))}${info("Broker Phone", s.broker.phone ? `<a href="tel:${esc(s.broker.phone)}">${esc(s.broker.phone)}</a>` : "—")}${info("Broker Email", s.broker.email ? `<a href="mailto:${esc(s.broker.email)}">${esc(s.broker.email)}</a>` : "—")}${info("Broker Start", fmtDate(s.broker.start))}${info("Broker Expiration", fmtDate(s.broker.exp))}</div>
-      <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn" onclick="assignSpace('${esc(id)}')">Assign rep / broker</button>${!l.brokerName && s.p.brokerName ? `<span class="hint" style="align-self:center">Broker comes from the property. Assigning here overrides it for this ${s.pipeline === "sale" ? "listing" : "space"}.</span>` : ""}</div>`)}
+      ${ed ? `<div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn" onclick="assignSpace('${esc(id)}')">Assign rep / broker</button>${!l.brokerName && s.p.brokerName ? `<span class="hint" style="align-self:center">Broker comes from the property. Assigning here overrides it for this ${s.pipeline === "sale" ? "listing" : "space"}.</span>` : ""}</div>` : ""}`)}
     <div style="height:18px"></div>
     ${card("Space", `<div class="info-grid">${info("Property", nameLink("property", s.p.id, s.p.name))}${info("Code", esc(s.p.code))}${s.u ? info("Suite", esc(s.u.unit)) + info("Area", num(s.u.area) + " SF") + info("Type", esc(s.u.type || s.p.type)) + info("Asking Rent / mo", money(s.u.monthlyRent)) : info("Type", esc(s.p.type)) + info("Total Area", num(M.propertyStats(s.p).area) + " SF") + info("Asking Price", money(s.p.askingPrice)) + info("Appraised Value", money(s.p.appraisedValue))}
       ${info("Fund", esc(REL.fundNames(s.p) || "—"))}${info("Listing", listingBadge(M.listingType(s.p)))}${s.tenant ? info("Current Tenant", nameLink("tenant", s.tenant.id, s.tenant.name)) + info("Lease End", fmtDate(s.tenant.leaseEnd)) : ""}</div>
       <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
-        ${s.pipeline === "lease" ? `<button class="btn gold" onclick="addTenantFromSpace('${esc(id)}')">+ Add Tenant</button>` : `<button class="btn gold" onclick="markSold('${esc(id)}')">Mark property sold</button>`}
-        ${s.pipeline === "lease" && !s.expiring ? `<button class="btn" onclick="markNotAvailable('${esc(id)}')">Mark not available</button>` : ""}
+        ${!ed ? "" : s.pipeline === "lease" ? `<button class="btn gold" onclick="addTenantFromSpace('${esc(id)}')">+ Add Tenant</button>` : `<button class="btn gold" onclick="markSold('${esc(id)}')">Mark property sold</button>`}
+        ${ed && s.pipeline === "lease" && !s.expiring ? `<button class="btn" onclick="markNotAvailable('${esc(id)}')">Mark not available</button>` : ""}
       </div>`)}
     <div style="height:18px"></div>
     ${card("Listings & marketing collateral", `
-      ${links.map((k, i) => `<div class="feed-item">🔗 <a href="${esc(k.url)}" target="_blank" rel="noopener">${esc(k.label || k.url)}</a> <span class="hint">· ${esc(k.byName || "")} ${fmtDate(k.date)}</span> <span class="link" style="float:right" onclick="removeLink('${esc(id)}',${i})">remove</span></div>`).join("")}
+      ${links.map((k, i) => `<div class="feed-item">🔗 <a href="${esc(k.url)}" target="_blank" rel="noopener">${esc(k.label || k.url)}</a> <span class="hint">· ${esc(k.byName || "")} ${fmtDate(k.date)}</span> ${AUTH.canDelete() ? `<span class="link" style="float:right" onclick="removeLink('${esc(id)}',${i})">remove</span>` : ""}</div>`).join("")}
       ${files.map(f => `<div class="feed-item">${fileLink(f)} <span class="hint">· ${num(f.size / 1024)} KB · ${esc(f.byName || "")} ${fmtDate(f.createdAt)}</span></div>`).join("")}
       ${!links.length && !files.length ? `<div class="hint">No listing links or collateral yet.</div>` : ""}
-      <div style="margin-top:10px;display:flex;gap:8px"><button class="btn" onclick="addLink('${esc(id)}')">+ Listing link</button><button class="btn" onclick="uploadCollateral('${esc(id)}')">+ Upload collateral</button></div>`)}`;
+      ${ed ? `<div style="margin-top:10px;display:flex;gap:8px"><button class="btn" onclick="addLink('${esc(id)}')">+ Listing link</button><button class="btn" onclick="uploadCollateral('${esc(id)}')">+ Upload collateral</button></div>` : ""}`)}`;
   return fullScreen(`${esc(s.label)} ${listingBadge(M.listingType(s.p))}`, `${s.pipeline === "sale" ? "Sale" : "Lease"} pipeline · ${esc(s.stage)}`, `<div class="two-col">${left ? `<div>${left}</div>` : ""}<div>${right}</div></div>`);
 };
 
@@ -287,7 +288,7 @@ function addLink(id) {
     logActivity(s, { type: "Link", url: v.url, urlLabel: v.label || v.url }); toast("Link added");
   });
 }
-function removeLink(id, i) { const l = DB.get("listings", id); l.links.splice(i, 1); DB.upsert("listings", l); render(); }
+function removeLink(id, i) { if (!AUTH.canDelete()) return toast("Only admins can delete data"); const l = DB.get("listings", id); l.links.splice(i, 1); DB.upsert("listings", l); render(); }
 function uploadCollateral(id) {
   const s = spaceById(id);
   openForm("Upload marketing collateral", [{ k: "files", label: "Files (brochures, flyers, photos, site plans; up to 10 MB each)", type: "file", multiple: true, span: 2 }, { k: "text", label: "Note (optional)", span: 2 }], async v => {
@@ -333,7 +334,7 @@ function leasingForProperty(pid) {
   const lease = leaseSpaces(null).filter(s => s.p.id === pid), sale = saleSpaces().filter(s => s.p.id === pid);
   const rows = [...lease, ...sale];
   const closed = DB.where("listings", l => l.propertyId === pid && l.closed);
-  return `<div class="toolbar">${listingBadge(M.listingType(p)) || `<span class="hint">Not listed for lease or sale.</span>`}<div class="page-actions"><button class="btn" onclick="editListing('${esc(pid)}')">Lease / sale listing</button><button class="btn" onclick="editLeasingAssign('${esc(pid)}')">Assign rep / broker</button></div></div>` +
+  return `<div class="toolbar">${listingBadge(M.listingType(p)) || `<span class="hint">Not listed for lease or sale.</span>`}<div class="page-actions">${AUTH.canEdit("leasing") ? `<button class="btn" onclick="editListing('${esc(pid)}')">Lease / sale listing</button><button class="btn" onclick="editLeasingAssign('${esc(pid)}')">Assign rep / broker</button>` : ""}</div></div>` +
     card("Open spaces and listings", table([
       { h: "Pipeline", r: s => `<span class="lb ${s.pipeline === "sale" ? "lb-sale" : "lb-lease"}">${s.pipeline}</span>` },
       { h: "Space", r: s => `<b>${esc(s.u ? "Suite " + s.u.unit : "Whole property")}</b>` },

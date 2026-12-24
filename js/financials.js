@@ -99,7 +99,7 @@ PAGES.funds = () => {
     ...(showAR ? [{ h: "AR Total", cls: "r", r: x => money(x.r.arTotal) }, { h: "AR > 30", cls: "r", r: x => `<span style="${x.r.ar30 > 0 ? "color:var(--bad);font-weight:700" : ""}">${money(x.r.ar30)}</span>` }] : []),
   ];
   const selBox = sel.length ? `<div class="card mb"><div class="card-header"><h3>${sel.length} fund${sel.length > 1 ? "s" : ""} selected</h3><div style="display:flex;gap:8px"><button class="btn" onclick="state.fundSel=[];render()">Clear</button><button class="btn primary" onclick="openFull('fund','${esc(sel.join("|"))}')">Open combined view</button></div></div><div class="card-body">${portfolioStatCards(M.rollup(propertiesOfFunds(sel)))}<div class="hint">Combined roll-up of every entity and property under the selected funds. An LLC that sits in more than one selected fund is counted once.</div></div></div>` : "";
-  return selBox + `<div class="toolbar"><span class="hint">Click a fund for a preview, double-click for the full view. Tick several funds to combine them.</span><div class="page-actions">${arToggle("funds")}${AUTH.isAdmin() ? `<button class="btn gold" onclick="editFund()">+ Add Fund</button>` : ""}</div></div>
+  return selBox + `<div class="toolbar"><span class="hint">Click a fund for a preview, double-click for the full view. Tick several funds to combine them.</span><div class="page-actions">${arToggle("funds")}${AUTH.canEdit("funds") ? `<button class="btn gold" onclick="editFund()">+ Add Fund</button>` : ""}</div></div>
     ${card(`Investment Funds (${rows.length})`, table(cols, rows, "fund", x => x.f.id))}`;
 };
 PREVIEW.fund = id => {
@@ -130,7 +130,7 @@ FULL.fund = id => {
   } else if (t.cur === "properties") body = card("Properties", table(propCols({ noFund: true, ar: true }), props, "property"));
   else if (t.cur === "fin") body = `<div class="notice">Fund financials roll up the entity trial balances on file for each entity in this fund. Distribution waterfall (pref and promote) will be added later.</div>` + financialStatement("entity", ents.map(e => e.id), "entity");
   else body = arTable(props.flatMap(p => REL.arOfProperty(p.id)));
-  return fullScreen(esc(f.name), esc(f.type || "Fund"), portfolioStatCards(r) + t.html + body, AUTH.isAdmin() && funds.length === 1 ? `<button class="btn" onclick="editFund('${esc(id)}')">Edit</button>` : "");
+  return fullScreen(esc(f.name), esc(f.type || "Fund"), portfolioStatCards(r) + t.html + body, AUTH.canEdit("funds") && funds.length === 1 ? `<button class="btn" onclick="editFund('${esc(id)}')">Edit</button>` : "");
 };
 function editFund(id) {
   const f = id ? DB.get("funds", id) : {};
@@ -156,7 +156,7 @@ PAGES.entities = () => {
     { h: "Value", cls: "r", r: x => moneyK(M.rollup(x.props).value) },
   ];
   return `<div class="toolbar">${select(fundOptions(), fl.fund, "setF('entities','fund',this.value)", "All funds")}
-    <div class="page-actions">${AUTH.isAdmin() ? `<button class="btn gold" onclick="editEntity()">+ Add Entity</button>` : ""}</div></div>
+    <div class="page-actions">${AUTH.canEdit("entities") ? `<button class="btn gold" onclick="editEntity()">+ Add Entity</button>` : ""}</div></div>
     ${card(`Entities (${rows.length})`, table(cols, rows, "entity", x => x.e.id))}`;
 };
 PREVIEW.entity = id => {
@@ -177,7 +177,7 @@ FULL.entity = id => {
   else if (t.cur === "fin") body += financialStatement("entity", [id], "entity");
   else if (t.cur === "propfin") body += financialStatement("property", props.map(p => p.id), "property");
   else body += arTable(props.flatMap(p => REL.arOfProperty(p.id)));
-  return fullScreen(esc(e.name), "Entity", portfolioStatCards(r) + body, AUTH.isAdmin() ? `<button class="btn" onclick="editEntity('${esc(id)}')">Edit</button>` : "");
+  return fullScreen(esc(e.name), "Entity", portfolioStatCards(r) + body, AUTH.canEdit("entities") ? `<button class="btn" onclick="editEntity('${esc(id)}')">Edit</button>` : "");
 };
 function editEntity(id) {
   const e = id ? DB.get("entities", id) : { funds: [] };
@@ -262,7 +262,7 @@ PAGES.properties = () => {
       ${select(userOptions("Asset Manager", "All asset managers").slice(1), fl.am, "setF('properties','am',this.value)", "All asset managers")}
       ${select(userOptions("Property Manager", "All property managers").slice(1), fl.pm, "setF('properties','pm',this.value)", "All property managers")}
       ${chips.map(c => `<span class="chip" onclick="setF('properties','${c[0]}',null)">${esc(c[1])} ✕</span>`).join("")}
-      <div class="page-actions">${arToggle("properties")}${AUTH.isAdmin() ? `<button class="btn gold" onclick="editProperty()">+ Add Property</button>` : ""}</div></div>
+      <div class="page-actions">${arToggle("properties")}${AUTH.canEdit("properties") ? `<button class="btn gold" onclick="editProperty()">+ Add Property</button>` : ""}</div></div>
     ${portfolioStatCards(M.rollup(rows))}
     ${card(`Properties (${rows.length})`, `<div class="hint" style="margin-bottom:10px">${esc(PROP_VIEWS[view].label)} view · click a row for a preview, double-click for the full screen</div>` + table(cols.map(k => PROP_COLS[k]), rows, "property"),
       `<div class="seg">${Object.entries(PROP_VIEWS).map(([k, v]) => `<button class="${view === k ? "on" : ""}" onclick="setState({propView:'${k}'})">${v.label}</button>`).join("")}</div>`)}`;
@@ -279,7 +279,7 @@ PREVIEW.property = id => {
 };
 FULL.property = id => {
   const p = DB.get("properties", id); if (!p) return "";
-  const s = M.propertyStats(p), units = REL.unitsOf(id), tenants = REL.tenantsOf(id), admin = AUTH.isAdmin();
+  const s = M.propertyStats(p), units = REL.unitsOf(id), tenants = REL.tenantsOf(id), admin = AUTH.canEdit("properties"), leaseEdit = AUTH.canEdit("leasing");
   const t = tabs("property", [["overview", "Overview"], ["units", `Units (${units.length})`], ["tenants", `Tenants (${tenants.length})`], ["leasing", "Leasing & Sales"], ["fin", "Financials"], ["ar", "Collections AR"]]);
   let body = "";
   if (t.cur === "overview") {
@@ -290,15 +290,15 @@ FULL.property = id => {
         ${info("Asset Manager", esc(REL.userName(p.assetManagerId)))}${info("Property Manager", esc(REL.userName(p.propertyManagerId)))}
         ${info("Purchase Price", money(p.purchasePrice))}${info("Appraised Value", money(p.appraisedValue))}${info("Appraisal Date", fmtDate(p.appraisalDate))}${info("Listing", listingBadge(M.listingType(p)) || "Not listed")}</div>`)}</div>
       <div>${card("Leasing", `<div class="info-grid">${info("Leasing Rep", esc(REL.userName(p.leasingRepId)))}${info("Broker", esc(p.brokerName))}${info("Broker Phone", p.brokerPhone ? `<a href="tel:${esc(p.brokerPhone)}">${esc(p.brokerPhone)}</a>` : "—")}${info("Broker Email", p.brokerEmail ? `<a href="mailto:${esc(p.brokerEmail)}">${esc(p.brokerEmail)}</a>` : "—")}${info("Broker Start", fmtDate(p.brokerStart))}${info("Broker Expiration", p.brokerExpiration ? fmtDate(p.brokerExpiration) + (daysUntil(p.brokerExpiration) < 30 ? ` <span class="badge b-bad">${daysUntil(p.brokerExpiration) < 0 ? "Expired" : daysUntil(p.brokerExpiration) + " days"}</span>` : "") : "—")}</div>
-        <div style="margin-top:12px;display:flex;gap:8px"><button class="btn" onclick="editLeasingAssign('${esc(id)}')">Assign rep / broker</button><button class="btn" onclick="editListing('${esc(id)}')">Lease / sale listing</button></div>`)}</div></div>`;
+        ${leaseEdit ? `<div style="margin-top:12px;display:flex;gap:8px"><button class="btn" onclick="editLeasingAssign('${esc(id)}')">Assign rep / broker</button><button class="btn" onclick="editListing('${esc(id)}')">Lease / sale listing</button></div>` : ""}`)}</div></div>`;
   } else if (t.cur === "units") {
     body = card("Units", table([
       { h: "Suite", r: u => `<b>${esc(u.unit)}</b>` }, { h: "Type", r: u => esc(u.type || "") }, { h: "Area (SF)", cls: "r", r: u => num(u.area) },
       { h: "Status", r: u => statusBadge(u.status) + (u.notAvailable && u.status !== "Leased" ? ` <span class="badge b-gray">Not available</span>` : "") },
       { h: "Tenant", r: u => { const tn = REL.tenantOfUnit(u); return tn ? nameLink("tenant", tn.id, tn.name) : "—"; } },
       { h: "Monthly Rent", cls: "r", r: u => money(u.monthlyRent) },
-      { h: "", r: u => `<span class="link" onclick="event.stopPropagation();editUnit('${esc(id)}','${esc(u.id)}')">Edit</span>` },
-    ], units), `<button class="btn gold" onclick="editUnit('${esc(id)}')">+ Add Unit</button>`);
+      ...(admin ? [{ h: "", r: u => `<span class="link" onclick="event.stopPropagation();editUnit('${esc(id)}','${esc(u.id)}')">Edit</span>` }] : []),
+    ], units), admin ? `<button class="btn gold" onclick="editUnit('${esc(id)}')">+ Add Unit</button>` : "");
   } else if (t.cur === "tenants") body = card("Tenants", tenantTable(tenants, false));
   else if (t.cur === "leasing") body = leasingForProperty(id);
   else if (t.cur === "fin") body = financialStatement("property", [id], "property");
@@ -365,7 +365,7 @@ PAGES.tenants = () => {
     ${select([["30", "Expiring in 30 days"], ["90", "Expiring in 90 days"], ["180", "Expiring in 180 days"], ["365", "Expiring in 12 months"]], fl.expiring, "setF('tenants','expiring',this.value)", "Any expiration")}
     ${fl.ar90 ? `<span class="chip" onclick="setF('tenants','ar90',null)">Balance over 90 days ✕</span>` : ""}
     <label class="toggle"><input type="checkbox" ${fl.showExpired ? "checked" : ""} onchange="setF('tenants','showExpired',this.checked)"> Include expired leases</label>
-    <div class="page-actions">${arToggle("tenants")}${AUTH.isAdmin() ? `<button class="btn gold" onclick="editTenant()">+ Add Tenant</button>` : ""}</div></div>
+    <div class="page-actions">${arToggle("tenants")}${AUTH.canEdit("tenants") ? `<button class="btn gold" onclick="editTenant()">+ Add Tenant</button>` : ""}</div></div>
     ${card(`Tenants (${rows.length})`, tenantTable(rows))}`;
 };
 PREVIEW.tenant = id => {
@@ -381,7 +381,7 @@ FULL.tenant = id => {
     <div class="grid-2 mb">${card("Lease", `<div class="info-grid">${info("Tenant Code", esc(t.code))}${info("Business Name", esc(t.name))}${info("Lease Start", fmtDate(t.leaseStart))}${info("Lease End", fmtDate(t.leaseEnd))}${info("Monthly Rent", money(t.monthlyRent))}${info("Annual Rent", money((+t.monthlyRent || 0) * 12))}</div>`)}
     ${card("Location", `<div class="info-grid">${info("Property", p ? nameLink("property", p.id, p.name) : esc(t.address))}${info("Suite", esc(t.suite))}${info("City", esc(t.city || p?.city))}${info("State", esc(t.state || p?.state))}${info("Zip", esc(t.zip || p?.zip))}${info("Fund", p ? esc(REL.fundNames(p)) : "—")}</div>`)}</div>
     <div class="toolbar">${arToggle("tenantFull")}</div>${show ? card("Collections AR", arTable(REL.arOfTenant(t), true)) : ""}`,
-    AUTH.isAdmin() ? `<button class="btn" onclick="editTenant('${esc(id)}')">Edit</button>` : "");
+    AUTH.canEdit("tenants") ? `<button class="btn" onclick="editTenant('${esc(id)}')">Edit</button>` : "");
 };
 function editTenant(id, preset = {}, after) {
   const t = id ? DB.get("tenants", id) : preset;

@@ -213,10 +213,11 @@ async function clearAllData() {
 PAGES.users = () => {
   const rows = [...DB.all("users")].sort((a, b) => (a.name || "").localeCompare(b.name || ""));
   const assigned = u => DB.where("properties", p => p.assetManagerId === u.id || p.propertyManagerId === u.id || p.leasingRepId === u.id).length;
-  return `<div class="toolbar"><span class="hint">Mon Ami team members. Roles control who can upload data (Admin only for now).</span><div class="page-actions">${AUTH.isAdmin() ? `<button class="btn gold" onclick="editUser()">+ Add User</button>` : ""}</div></div>` +
+  return `<div class="toolbar"><span class="hint">Mon Ami team members. Admins set None, View or Edit for each section. Only Admins can delete data, upload data or change users.</span><div class="page-actions">${AUTH.isAdmin() ? `<button class="btn gold" onclick="editUser()">+ Add User</button>` : ""}</div></div>` +
     card(`Mon Ami Users (${rows.length})`, table([
       { h: "Name", r: u => `<b>${esc(u.name)}</b>` }, { h: "Email", r: u => esc(u.email || "") }, { h: "Phone", r: u => esc(u.phone || "") },
       { h: "Role", r: u => `<span class="badge ${u.role === "Admin" ? "b-gold" : "b-gray"}">${esc(u.role)}</span>` },
+      { h: "Access", r: u => accessChips(u) },
       { h: "Properties assigned", cls: "r", r: u => num(assigned(u)) },
       { h: "Leasing activity (30 days)", cls: "r", r: u => num(DB.where("leasingActivity", a => a.by === u.id && daysSince(a.createdAt) <= 30).length) },
     ], rows, "user"));
@@ -225,16 +226,31 @@ PREVIEW.user = id => {
   const u = DB.get("users", id); if (!u) return "";
   const props = DB.where("properties", p => p.assetManagerId === id || p.propertyManagerId === id || p.leasingRepId === id);
   return popup(esc(u.name), esc(u.role), `<div class="info-grid">${info("Email", esc(u.email))}${info("Phone", esc(u.phone))}</div>
+    <div class="section-title">Access</div>${accessChips(u, true)}
     <div class="section-title">Assigned properties (${props.length})</div>${props.slice(0, 12).map(p => `<div class="feed-item">${nameLink("property", p.id, p.name)} <span class="hint">${[p.assetManagerId === id && "Asset manager", p.propertyManagerId === id && "Property manager", p.leasingRepId === id && "Leasing rep"].filter(Boolean).join(", ")}</span></div>`).join("")}`,
     AUTH.isAdmin() ? `<button class="btn primary" onclick="editUser('${esc(id)}')">Edit</button>` : "");
 };
 FULL.user = id => { const u = DB.get("users", id); return fullScreen(esc(u.name), esc(u.role), `<div class="card"><div class="card-body">${PREVIEW.user(id).replace(/<div class="popup-header">[\s\S]*?<\/div><\/div>/, "")}</div></div>`); };
+/* Section access shown as chips: "Leasing & Sales: Edit". Admins have full access. */
+function accessChips(u, long) {
+  if (u.role === "Admin") return `<span class="access-chip edit">Full access (Admin)</span>`;
+  const a = u.access || {}, on = SECTIONS.filter(s => a[s.key] === "view" || a[s.key] === "edit");
+  if (!on.length) return `<span class="hint">${long ? "No sections yet. Only the Dashboard is visible." : "Dashboard only"}</span>`;
+  return `<div class="access-chips">${on.map(s => `<span class="access-chip ${a[s.key] === "edit" ? "edit" : ""}">${esc(s.label)}: ${a[s.key] === "edit" ? "Edit" : "View"}</span>`).join("")}</div>`;
+}
 function editUser(id) {
-  const u = id ? DB.get("users", id) : { role: "Viewer" };
+  if (!AUTH.isAdmin()) return toast("Only admins can change users");
+  const u = id ? DB.get("users", id) : { role: "Viewer", access: {} };
   openForm(id ? "Edit User" : "Add User", [
     { k: "name", label: "Name", value: u.name }, { k: "email", label: "Email", type: "email", value: u.email },
     { k: "phone", label: "Phone", value: u.phone }, { k: "role", label: "Role", type: "select", options: ROLES, value: u.role },
-  ], v => { if (!v.name) { toast("Name is required"); return false; } DB.upsert("users", { ...u, ...v, id: u.id }); toast("User saved"); });
+    { k: "access", label: "Section access (Admins always have full access; Dashboard is open to everyone)", type: "access", value: u.access || {}, span: 2 },
+  ], v => {
+    if (!v.name) { toast("Name is required"); return false; }
+    if (!v.email) { toast("Email is required so they can sign in"); return false; }
+    const access = {}; SECTIONS.forEach(s => { const l = (v.access || {})[s.key]; access[s.key] = ACCESS_LEVELS.includes(l) && !(l === "edit" && s.noEdit) ? l : "none"; });
+    DB.upsert("users", { ...u, ...v, access, id: u.id }); toast("User saved");
+  });
 }
 
 /* ======================= COLLECTIONS (placeholder) ======================= */
