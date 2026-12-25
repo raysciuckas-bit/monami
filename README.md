@@ -71,7 +71,7 @@ Each database also has a CSV template on the Data Uploads page.
 - `js/dashboard.js` landing dashboard
 - `js/admin.js` Data Uploads, Users, Collections placeholder
 - `js/knowledge-import.js` reads uploaded Word (.docx) and PDF files into the edit screen
-- `js/knowledge.js` Knowledge Center: tiered menus, processes and SOPs, with attachments in the `collateral`
+- `js/knowledge.js` Knowledge Center: processes and SOPs, its tiered menus in the sidebar, with attachments in the `collateral`
   storage bucket. Drafts are hidden in the app from anyone without Edit access, but the database
   lets any Mon Ami user read them, so don't put confidential text in a draft
 - `supabase/schema.sql` shared database setup

@@ -58,7 +58,7 @@ table { border-spacing:0; width:100%; }
 .sidebar-toggle:hover { background:var(--side-2); color:#fff; }
 
 /* Header */
-.main-wrap { flex:1; display:flex; flex-direction:column; overflow:hidden; min-width:0; }
+.main-wrap { position:relative; flex:1; display:flex; flex-direction:column; overflow:hidden; min-width:0; }
 .header { height:68px; background:#fff; border-bottom:1px solid var(--line); display:flex; align-items:center; justify-content:space-between; padding:0 32px; flex-shrink:0; gap:20px; }
 .header h1 { font-size:20px; }
 .header-sub { font-size:12px; color:var(--muted); margin-top:2px; }
@@ -155,7 +155,8 @@ table { border-spacing:0; width:100%; }
 .popup-header h2 { font-size:18px; }
 .popup-body { padding:20px 24px; }
 .popup-foot { padding:14px 24px; border-top:1px solid var(--line); display:flex; justify-content:flex-end; gap:8px; background:var(--soft); }
-.fullscreen { position:fixed; inset:0; background:var(--bg); z-index:110; display:flex; flex-direction:column; animation:fade .15s ease; }
+/* The full view fills the area beside the sidebar and under the header, so both stay in reach. */
+.fullscreen { position:absolute; inset:68px 0 0; background:var(--bg); z-index:40; display:flex; flex-direction:column; animation:fade .15s ease; }
 .fs-header { background:#fff; padding:16px 32px; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; align-items:center; gap:16px; }
 .fs-header h2 { font-size:22px; }
 .fs-kicker { font-size:11px; font-weight:600; color:var(--gold-2); text-transform:uppercase; letter-spacing:.08em; margin-bottom:2px; }
@@ -292,21 +293,34 @@ table { border-spacing:0; width:100%; }
 @media (max-width:900px) { .kc-read { grid-template-columns:1fr; } }
 .kc-body img { max-width:100%; height:auto; border-radius:6px; }
 .kc-pdf { width:100%; height:78vh; border:1px solid var(--line); border-radius:8px; }
-.kc-home { display:grid; grid-template-columns:290px minmax(0,1fr); gap:20px; align-items:start; }
-.kc-tree { margin:-8px -14px; }
-.kc-node { display:flex; align-items:center; gap:2px; padding:2px 10px 2px 6px; border-radius:8px; }
-.kc-node:hover { background:var(--soft); }
-.kc-node.on { background:var(--gold-xl); }
+/* Knowledge Center menus in the sidebar */
+.kc-tree { margin:0 0 6px; }
+.kc-node { display:flex; align-items:flex-start; border-radius:8px; margin-bottom:1px; }
+.kc-node:hover { background:var(--side-2); }
+.kc-node.on { background:var(--side-2); }
+.kc-node button { border:none; background:transparent; color:#94a3b8; }
+.kc-node:hover button, .kc-node.on button { color:#fff; }
+.kc-name { flex:1; min-width:0; text-align:left; font-size:13px; font-weight:500; line-height:1.35; padding:7px 8px 7px 2px; overflow-wrap:anywhere; }
 .kc-node.on .kc-name { font-weight:600; }
-.kc-name { flex:1; min-width:0; border:none; background:transparent; text-align:left; font-size:13px; color:var(--ink); padding:6px 2px; overflow-wrap:anywhere; }
-.kc-caret { width:22px; height:26px; flex-shrink:0; border:none; background:transparent; color:var(--muted); display:flex; align-items:center; justify-content:center; }
+.kc-caret { width:20px; height:32px; flex-shrink:0; display:flex; align-items:center; justify-content:center; }
 .kc-caret span { display:flex; transition:transform .15s; }
 .kc-caret span.open { transform:rotate(90deg); }
-.kc-caret .ico { width:14px; height:14px; }
-#kc-list .section-title:first-child { margin-top:0; }
+.kc-caret .ico { width:13px; height:13px; }
+.kc-node.add .kc-name { color:#64748b; }
+/* Home screen */
+.kc-hero { text-align:center; padding:14px 10px 20px; }
+.kc-hero h2 { font-size:22px; margin-bottom:8px; }
+.kc-hero p { max-width:640px; margin:0 auto 18px; color:var(--text-2); line-height:1.6; }
+.kc-search { width:100%; max-width:560px; padding:11px 16px; font-size:15px; border:1px solid #d1d5db; border-radius:10px; }
+.kc-help ol, .kc-help ul { padding-left:20px; line-height:1.6; font-size:14px; }
+.kc-help li { margin-bottom:7px; }
+/* Editor: covers the same area as a full view; it sits outside #app, so it needs the sidebar's width */
+:root { --side-w:248px; } :root:has(.sidebar.collapsed) { --side-w:68px; }
+.kc-editor { position:fixed; inset:68px 0 0 var(--side-w); z-index:41; background:var(--bg); display:flex; flex-direction:column; }
+.kc-editor .card { max-width:1000px; margin:0 auto; }
+.kc-editor .kc-write { min-height:340px; max-height:58vh; }
 .kc-newmenu { display:flex; gap:8px; margin-top:8px; }
 .kc-newmenu[hidden] { display:none; }
-@media (max-width:1000px) { .kc-home { grid-template-columns:1fr; } }
 
 /* Per-section access (Mon Ami Users) */
 .access-grid { display:flex; flex-direction:column; gap:6px; }
@@ -321,6 +335,8 @@ table { border-spacing:0; width:100%; }
 .access-chips { display:flex; flex-wrap:wrap; gap:4px; }
 .access-chip { font-size:11px; padding:2px 7px; border-radius:6px; background:#eef1f5; color:var(--text-2); white-space:nowrap; }
 .access-chip.edit { background:#fdf3dc; color:#8a6410; }
+#kc-list .section-title:first-child { margin-top:0; }
+
 .auth-card .auth-alt { text-align:center; margin-top:12px; }
 .btn.danger { color:#b42318; border-color:#f4c7c3; }
 .btn.danger:hover { background:#fef3f2; }

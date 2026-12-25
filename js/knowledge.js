@@ -4,12 +4,12 @@
    Admins, and users with Edit access, write and upload them and set up menus.
    Only Admins delete.
    knowledgeMenus: {name, parentId}, any number of tiers
-   knowledge: {title, type, menuId, status, ownerId, summary, body (safe HTML),
+   knowledge: {title, menuId, status, ownerId, summary, body (safe HTML),
                attachments and images:[{id,name,size,storagePath|dataUrl}],
                createdAt, updatedAt, updatedByName}
    Pictures in the text are stored as files; the body only holds <img data-file="id">.
    ===================================================================== */
-const KC_TYPES = ["SOP", "Process"], KC_STATUS = ["Published", "Draft"], KC_MAX_MB = 25;
+const KC_STATUS = ["Published", "Draft"], KC_MAX_MB = 25;
 
 /* Uses the per-section access set on Mon Ami Users where the app has it; otherwise only Admins write. */
 const kcCanEdit = () => AUTH.canEdit ? AUTH.canEdit("knowledge") : AUTH.isAdmin();
@@ -92,7 +92,7 @@ function kcEditMenu(id, parentId) {
   const m = id ? kcMenu(id) : { parentId }; if (!m) return;
   openForm(id ? "Edit Menu" : "Add Menu", [{ k: "name", label: "Menu name", value: m.name },
     { k: "parentId", label: "Goes under", type: "select", options: [["", "Top level"], ...kcMenuOptions(id && kcBranch(id))], value: m.parentId }],
-    async v => { const saved = await kcSaveMenu(v.name, v.parentId, id); if (!saved) return false; kcOpenTo(saved); }, { cols: 1 });
+    async v => { const saved = await kcSaveMenu(v.name, v.parentId, id); if (!saved) return false; kcOpenTo(saved); if (KC_ED) kcFillMenus(document.getElementById("kc-menu").value); }, { cols: 1 });
 }
 async function kcDeleteMenu(id) {
   const m = kcMenu(id); if (!m || !kcCanDelete()) return;
@@ -100,56 +100,87 @@ async function kcDeleteMenu(id) {
   if (!confirm(`Delete the menu "${m.name}"?`)) return;
   await DB.remove("knowledgeMenus", id); setF("knowledge", "menu", m.parentId || "");
 }
-const kcOpen = new Set();   // menus expanded in the list on the left
+const kcOpen = new Set();   // menus expanded in the sidebar
 function kcOpenTo(id) { const seen = new Set(); for (let m = kcMenu(kcMenu(id)?.parentId); m && !seen.has(m.id); m = kcMenu(m.parentId)) { seen.add(m.id); kcOpen.add(m.id); } }
-function kcPick(id) { if (id) kcOpen.add(id); state.f.knowledge = { ...F("knowledge"), menu: id, q: "" }; render(); }
+function kcPick(id) { if (!leaveEditor()) return; if (id !== "none") kcOpen.add(id); navTo("knowledge", { menu: id }); }
 function kcToggle(id) { kcOpen.has(id) ? kcOpen.delete(id) : kcOpen.add(id); render(); }
-function kcTree() {
-  const sel = F("knowledge").menu || "", docs = kcVisible(), count = ids => docs.filter(a => ids.has(a.menuId)).length;
-  const row = (id, name, n, depth, subs) => `<div class="kc-node ${sel === id ? "on" : ""}" style="padding-left:${6 + depth * 16}px">
-    ${subs ? `<button class="kc-caret" aria-label="${kcOpen.has(id) ? "Collapse" : "Expand"} ${esc(name)}" aria-expanded="${kcOpen.has(id)}" onclick="kcToggle('${esc(id)}')"><span class="${kcOpen.has(id) ? "open" : ""}">${icon("chevR", "ico sm")}</span></button>` : `<span class="kc-caret"></span>`}
-    <button class="kc-name" onclick="kcPick('${esc(id)}')">${esc(name)}</button><span class="hint">${num(n)}</span></div>`;
-  const walk = (id, depth) => kcSubs(id).map(m => row(m.id, m.name, count(kcBranch(m.id)), depth, kcSubs(m.id).length) + (kcOpen.has(m.id) ? walk(m.id, depth + 1) : "")).join("");
-  const loose = docs.filter(a => !kcMenu(a.menuId)).length;
-  return row("", "All documents", docs.length, 0) + walk(null, 0) + (loose ? row("none", "Not in a menu", loose, 0) : "");
+/* Opening a document from a search also shows where it sits in the sidebar. */
+function kcShowInMenu(id) {
+  const a = DB.get("knowledge", id); if (!a) return;
+  const m = kcMenu(a.menuId); if (m) { kcOpenTo(m.id); kcOpen.add(m.id); }
+  state.page = "knowledge"; state.navOpen = { ...state.navOpen, knowledge: true };
+  if (!F("knowledge").q) state.f.knowledge = { menu: m ? m.id : "none" };   // keep search results to come back to
+}
+
+/* ---------------- Sidebar: Knowledge Center with its menus beneath ---------------- */
+const kcNavOpen = () => state.navOpen?.knowledge ?? state.page === "knowledge";
+function kcNavClick() {
+  const home = state.page === "knowledge" && !F("knowledge").menu && !F("knowledge").q && !state.full && !KC_ED;
+  if (home && state.sidebarOpen) return setState({ navOpen: { ...state.navOpen, knowledge: !kcNavOpen() } });   // a second click folds the menus away
+  if (!leaveEditor()) return;
+  state.navOpen = { ...state.navOpen, knowledge: true }; state.sidebarOpen = true; navTo("knowledge", {});
+}
+function kcNav(n) {
+  const here = state.page === "knowledge", open = kcNavOpen(), f = F("knowledge");
+  const article = here && state.full?.kind === "article" ? DB.get("knowledge", state.full.id) : null;
+  const sel = !here ? null : article ? (kcMenu(article.menuId) ? article.menuId : "none") : f.q ? null : f.menu || null;
+  const row = (id, name, depth, subs) => `<div class="kc-node ${sel === id ? "on" : ""}" style="padding-left:${24 + Math.min(depth, 6) * 13}px">
+    ${subs ? `<button class="kc-caret" aria-label="${kcOpen.has(id) ? "Collapse" : "Expand"} ${esc(name)}" aria-expanded="${kcOpen.has(id)}" onclick="kcToggle('${esc(id)}')"><span class="${kcOpen.has(id) ? "open" : ""}">${icon("chevR")}</span></button>` : `<span class="kc-caret"></span>`}
+    <button class="kc-name" onclick="kcPick('${esc(id)}')">${esc(name)}</button></div>`;
+  const walk = (id, depth) => kcSubs(id).map(m => row(m.id, m.name, depth, kcSubs(m.id).length) + (kcOpen.has(m.id) ? walk(m.id, depth + 1) : "")).join("");
+  return `<button class="nav-btn ${here && !sel ? "active" : ""}" onclick="kcNavClick()" title="${esc(n.label)}" aria-expanded="${open}">${icon(n.icon)}<span class="nav-label">${esc(n.label)}</span><span class="nav-caret ${open ? "open" : ""}">${icon("chevR", "ico sm")}</span></button>
+    ${open && state.sidebarOpen ? `<div class="kc-tree">${walk(null, 0)}${kcVisible().some(a => !kcMenu(a.menuId)) ? row("none", "Not in a menu", 0) : ""}
+      ${kcCanEdit() ? `<div class="kc-node add" style="padding-left:24px"><span class="kc-caret"></span><button class="kc-name" onclick="kcEditMenu(null,'')">+ Add menu</button></div>` : ""}</div>` : ""}`;
 }
 
 /* ---------------- Finding documents ---------------- */
 const kcVisible = () => DB.where("knowledge", a => a.status !== "Draft" || kcCanEdit());
 function kcMatches(a, q) {
-  const hay = norm([a.title, a.summary, kcPathText(a.menuId), a.type, REL.user(a.ownerId)?.name, (a.attachments || []).map(f => f.name).join(" "), kcText(a.body)].join(" "));
+  const hay = norm([a.title, a.summary, kcPathText(a.menuId), REL.user(a.ownerId)?.name, (a.attachments || []).map(f => f.name).join(" "), kcText(a.body)].join(" "));
   return norm(q).split(" ").every(w => hay.includes(w));
 }
 function kcList() {
   const f = F("knowledge"), all = kcVisible(), menu = f.menu && f.menu !== "none" ? kcMenu(f.menu) : null;
-  // A search looks in every menu; otherwise the list follows the menu picked on the left.
+  if (!f.q && !menu && f.menu !== "none") return kcIntro();
+  // A search looks in every menu; otherwise the list shows the menu picked in the sidebar and what's under it.
   const ids = menu && kcBranch(menu.id);
-  const rows = all.filter(a => (f.q ? kcMatches(a, f.q) : ids ? ids.has(a.menuId) : f.menu === "none" ? !kcMenu(a.menuId) : true) && (!f.type || a.type === f.type));
-  const title = f.q ? "Search results" : menu ? kcPathText(menu.id) : f.menu === "none" ? "Not in a menu" : "All documents";
+  const rows = all.filter(a => f.q ? kcMatches(a, f.q) : ids ? ids.has(a.menuId) : !kcMenu(a.menuId));
+  const title = f.q ? "Search results" : menu ? kcPathText(menu.id) : "Not in a menu";
   const tools = menu && !f.q && kcCanEdit() ? `<div style="display:flex;gap:8px"><button class="btn" onclick="kcEditMenu(null,'${esc(menu.id)}')">+ Submenu</button><button class="btn" onclick="kcEditMenu('${esc(menu.id)}')">Rename or move</button>${kcCanDelete() ? `<button class="btn" style="color:var(--bad)" onclick="kcDeleteMenu('${esc(menu.id)}')">Delete</button>` : ""}</div>` : "";
-  if (!rows.length) return card(title, all.length && (f.q || f.type) ? `<div class="empty">No documents match. Try a different word or clear the filters.</div>`
-    : `<div class="placeholder" style="padding:50px 20px"><h2>No documents ${menu ? "in this menu" : ""} yet</h2><p>${kcCanEdit() ? "Upload a Word or PDF document, or write a new one." : "Mon Ami's processes and SOPs will show here once an admin publishes them."}</p></div>`, tools);
+  if (!rows.length) return card(title, f.q ? `<div class="empty">No documents match. Try a different word.</div>`
+    : `<div class="placeholder" style="padding:50px 20px"><h2>No documents here yet</h2><p>${kcCanEdit() ? "Upload a Word or PDF document, or write a new one." : "Documents will show here once they are published."}</p></div>`, tools);
   const groups = new Map(); rows.forEach(a => { const k = kcPathText(a.menuId); groups.set(k, [...(groups.get(k) || []), a]); });
   const paths = [...groups.keys()].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   return card(`${title} (${rows.length})`, paths.map(k => (paths.length > 1 || k !== title ? `<div class="section-title">${esc(k)}</div>` : "") +
     groups.get(k).sort((a, b) => (a.title || "").localeCompare(b.title || "", undefined, { numeric: true })).map(a => `<div class="cta" tabindex="0" role="button" onclick="openFull('article','${esc(a.id)}')" onkeydown="if(event.key==='Enter')openFull('article','${esc(a.id)}')">
       <div style="min-width:0;flex:1"><div class="cta-title">${esc(a.title)}</div>${a.summary ? `<div class="cta-sub">${esc(a.summary)}</div>` : ""}</div>
       ${a.attachments?.length ? `<span class="hint" style="white-space:nowrap">${plural(a.attachments.length, "file", "files")}</span>` : ""}
-      ${a.status === "Draft" ? `<span class="badge b-gold">Draft</span>` : ""}<span class="badge b-gray">${esc(a.type)}</span>
+      ${a.status === "Draft" ? `<span class="badge b-gold">Draft</span>` : ""}
       <span class="hint" style="white-space:nowrap">Updated ${fmtDate(a.updatedAt)}</span></div>`).join("")).join(""), tools);
 }
 /* Typing only redraws the list, so the search box keeps its focus. */
 function kcSearch(q) { state.f.knowledge = { ...F("knowledge"), q }; document.getElementById("kc-list").innerHTML = kcList(); }
 
+/* Home screen text */
+function kcIntro() {
+  return `<div class="grid-2 kc-help" ${kcCanEdit() ? "" : `style="grid-template-columns:1fr"`}>${card("How to use the Knowledge Center", `<ol>
+      <li><b>Browse:</b> click Knowledge Center in the sidebar, then pick a menu. Use the arrow beside a menu to see its submenus.</li>
+      <li><b>Search:</b> type any word above. The search looks at titles and the full text of every document.</li>
+      <li><b>Read:</b> click a document to open it. The original Word or PDF file, if there is one, is under Attached files.</li></ol>`)}
+    ${kcCanEdit() ? card("Adding documents", `<ol>
+      <li><b>Upload Word or PDF</b> opens an existing document in the edit screen. Word files come in best.</li>
+      <li><b>+ New Document</b> starts a blank one.</li>
+      <li>Enter the title, choose the menu it belongs in, check the text and save. Save it as a draft if it isn't ready for the team.</li>
+      <li><b>+ Add menu</b> in the sidebar adds a menu. Open a menu to add a submenu or to rename or move it.</li></ol>`) : ""}</div>`;
+}
 PAGES.knowledge = () => {
-  const f = F("knowledge"), admin = kcCanEdit();
-  return `<div class="toolbar">
-    <input id="kc-q" type="text" aria-label="Search processes and SOPs" placeholder="Search processes and SOPs" style="width:300px" value="${esc(f.q || "")}" oninput="kcSearch(this.value)">
-    ${select(KC_TYPES, f.type, "setF('knowledge','type',this.value)", "SOPs and processes")}
-    ${admin ? `<div class="page-actions"><button class="btn" onclick="kcEdit()">+ New Document</button><button class="btn gold" onclick="document.getElementById('kc-upload').click()">Upload Word or PDF</button>
-      <input id="kc-upload" type="file" accept=".docx,.pdf" aria-label="Upload Word or PDF" style="display:none" onchange="const f=this.files[0];this.value='';kcUpload(f)"></div>` : ""}</div>
-    <div class="kc-home"><div>${card("Menus", `<div class="kc-tree">${kcTree()}</div>`, admin ? `<button class="btn" onclick="kcEditMenu(null,'')">+ Menu</button>` : "")}</div>
-    <div id="kc-list" style="min-width:0">${kcList()}</div></div>`;
+  const f = F("knowledge"), home = !f.menu || (f.menu !== "none" && !kcMenu(f.menu));
+  const search = `<input id="kc-q" type="text" class="${home ? "kc-search" : ""}" aria-label="Search the Knowledge Center" placeholder="Search the Knowledge Center" ${home ? "" : `style="width:340px"`} value="${esc(f.q || "")}" oninput="kcSearch(this.value)">`;
+  const actions = kcCanEdit() ? `<div class="page-actions"><button class="btn" onclick="kcEdit()">+ New Document</button><button class="btn gold" onclick="document.getElementById('kc-upload').click()">Upload Word or PDF</button>
+      <input id="kc-upload" type="file" accept=".docx,.pdf" aria-label="Upload Word or PDF" style="display:none" onchange="const f=this.files[0];this.value='';kcUpload(f)"></div>` : "";
+  return (home ? `${actions ? `<div class="toolbar" style="margin-bottom:0">${actions}</div>` : ""}<div class="kc-hero"><h2>Mon Ami Knowledge Center</h2>
+      <p>This is the one place for Mon Ami's processes and SOPs. Use it to look up how something is done, train new team members, and make sure everyone works from the current version.</p>${search}</div>`
+    : `<div class="toolbar">${search}${actions}</div>`) + `<div id="kc-list">${kcList()}</div>`;
 };
 
 /* ---------------- Reading a document ---------------- */
@@ -162,7 +193,7 @@ FULL.article = id => {
     <div class="card"><div class="card-body">${a.summary ? `<p class="kc-summary">${esc(a.summary)}</p>` : ""}
       ${written ? `<div class="kc-body">${kcClean(a.body, true)}</div>` : pdf ? `<iframe class="kc-pdf" title="${esc(pdf.name)}" data-file="${esc(pdf.id)}" ${KC_URLS.get(pdf.id) ? `src="${esc(KC_URLS.get(pdf.id).url)}"` : ""}></iframe>`
         : `<div class="empty">${files.length ? "Open the attached file to read this document." : "Nothing written yet."}</div>`}</div></div>
-    <div>${card("Details", `<div class="info-grid" style="grid-template-columns:1fr">${info("Menu", esc(kcPathText(a.menuId)))}${info("Type", esc(a.type))}${info("Status", esc(a.status))}${info("Owner", esc(REL.userName(a.ownerId)))}${info("Last updated", `${fmtDate(a.updatedAt)}${a.updatedByName ? " by " + esc(a.updatedByName) : ""}`)}</div>
+    <div>${card("Details", `<div class="info-grid" style="grid-template-columns:1fr">${info("Menu", esc(kcPathText(a.menuId)))}${info("Status", esc(a.status))}${info("Owner", esc(REL.userName(a.ownerId)))}${info("Last updated", `${fmtDate(a.updatedAt)}${a.updatedByName ? " by " + esc(a.updatedByName) : ""}`)}</div>
       ${files.length ? `<div class="section-title">Attached files</div>${files.map(f => `<div class="feed-item"><span class="link" onclick="kcOpenFile('${esc(a.id)}','${esc(f.id)}')">${esc(f.name)}</span></div>`).join("")}` : ""}`)}</div></div>`,
     (kcCanDelete() ? `<button class="btn" style="color:var(--bad)" onclick="kcDelete('${esc(a.id)}')">Delete</button>` : "") + (kcCanEdit() ? `<button class="btn gold" onclick="kcEdit('${esc(a.id)}')">Edit</button>` : ""));
 };
@@ -197,21 +228,20 @@ async function kcUpload(file) {
 /* up: text and pictures read from an uploaded file */
 function kcEdit(id, up) {
   if (!kcCanEdit() || KC_ED) return;
-  const a = id ? DB.get("knowledge", id) : { type: "SOP", status: "Published", ownerId: AUTH.current.id, menuId: F("knowledge").menu, title: up?.title, body: up?.html };
+  const a = id ? DB.get("knowledge", id) : { status: "Published", ownerId: AUTH.current.id, menuId: F("knowledge").menu, title: up?.title, body: up?.html };
   if (!a) return;
   KC_ED = { id: id || uid("knowledge"), files: [...(a.attachments || [])], images: [...(a.images || [])], pending: up ? [up.file] : [], newImages: up?.images || [] };
   KC_ED.newImages.forEach(i => KC_URLS.set(i.id, { url: URL.createObjectURL(i.blob), at: Infinity }));
-  const el = document.createElement("div"); el.id = "kc-editor"; el.className = "overlay"; el.style.zIndex = 200;
-  el.innerHTML = `<div class="popup" role="dialog" aria-modal="true" aria-labelledby="kc-ed-title" style="width:900px;max-width:94vw;max-height:92vh">
-    <div class="popup-header"><h2 id="kc-ed-title">${id ? "Edit Document" : up ? "Uploaded Document" : "New Document"}</h2><button class="x-btn" aria-label="Close" onclick="kcCloseEditor()">×</button></div>
-    <div class="popup-body" id="kc-form">
+  const el = document.createElement("div"); el.id = "kc-editor"; el.className = "kc-editor"; el.setAttribute("role", "region"); el.setAttribute("aria-labelledby", "kc-ed-title");
+  el.innerHTML = `<div class="fs-header"><div><div class="fs-kicker">Knowledge Center</div><h2 id="kc-ed-title">${id ? "Edit Document" : up ? "Uploaded Document" : "New Document"}</h2></div>
+    <div style="display:flex;gap:8px"><button class="btn" onclick="kcCloseEditor()">Cancel</button><button class="btn gold" id="kc-save" onclick="kcSave()">Save</button></div></div>
+    <div class="fs-body"><div class="card"><div class="card-body" id="kc-form">
       ${(up?.notes || []).map(n => `<div class="notice">${esc(n)}</div>`).join("")}
       ${formFields([{ k: "title", label: "Title", value: a.title }])}
       <div class="form-row"><label>Menu</label><div style="display:flex;gap:8px"><select name="menuId" id="kc-menu" aria-label="Menu" style="flex:1;min-width:0"></select><button type="button" class="btn" onclick="kcNewMenuRow()">+ New menu</button></div>
         <div id="kc-newmenu" class="kc-newmenu" hidden><input id="kc-nm-name" aria-label="New menu name" placeholder="New menu name" onkeydown="if(event.key==='Enter'){event.preventDefault();kcAddMenuHere()}"><select id="kc-nm-parent" aria-label="Goes under"></select><button type="button" class="btn primary" onclick="kcAddMenuHere()">Add menu</button></div></div>
-      <div class="form-3">
-        ${formFields([{ k: "type", label: "Type", type: "select", options: KC_TYPES, value: a.type },
-          { k: "ownerId", label: "Owner", type: "select", options: userOptions(null, "— None —"), value: a.ownerId },
+      <div class="form-2">
+        ${formFields([{ k: "ownerId", label: "Owner", type: "select", options: userOptions(null, "— None —"), value: a.ownerId },
           { k: "status", label: "Status", type: "select", options: KC_STATUS, value: a.status }])}
       </div>
       ${formFields([{ k: "summary", label: "Short summary (optional)", value: a.summary }])}
@@ -221,8 +251,7 @@ function kcEdit(id, up) {
         <div class="kc-body kc-write" id="kc-write" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="kc-body-label" onpaste="kcPaste(event)">${kcClean(a.body, true) || "<p><br></p>"}</div>
         <div class="hint" style="margin-top:5px">Pasting keeps headings, steps and tables, but not pictures. To bring in pictures, upload the Word document.</div></div>
       <div class="form-row"><label>Attached files (up to ${KC_MAX_MB} MB each)</label><div id="kc-files"></div><input type="file" multiple aria-label="Attach files" onchange="kcAddFiles(this)"></div>
-    </div>
-    <div class="popup-foot" style="position:sticky;bottom:0"><button class="btn" onclick="kcCloseEditor()">Cancel</button><button class="btn gold" id="kc-save" onclick="kcSave()">Save</button></div></div>`;
+    </div></div></div>`;
   // Escape closes the editor only, not the article behind it.
   el.addEventListener("keydown", e => { if (e.key === "Escape") { e.stopPropagation(); kcCloseEditor(); } });
   document.body.appendChild(el);
@@ -241,6 +270,8 @@ async function kcAddMenuHere() {
   const id = await kcSaveMenu(document.getElementById("kc-nm-name").value, document.getElementById("kc-nm-parent").value); if (!id || !KC_ED) return;
   kcOpenTo(id); kcFillMenus(id); document.getElementById("kc-nm-name").value = ""; document.getElementById("kc-newmenu").hidden = true; render();
 }
+/* Called before anything else takes over the screen. False means stay in the editor. */
+function kcLeaveEditor() { if (KC_ED) kcCloseEditor(); return !KC_ED; }
 const kcValues = () => ({ ...readForm(document.getElementById("kc-form")), body: kcClean(document.getElementById("kc-write").innerHTML) });
 const kcSnapshot = () => JSON.stringify([kcValues(), KC_ED.files.map(f => f.id), KC_ED.pending.length]);
 function kcCloseEditor(force) {
@@ -288,7 +319,7 @@ async function kcSave() {
     }
     const now = new Date().toISOString();
     await DB.appendMany("knowledge", [{ ...v, id: ed.id, attachments: ed.files, images: ed.images.filter(i => used(i.id)), createdAt: prev?.createdAt || now, updatedAt: now, updatedBy: AUTH.current.id, updatedByName: AUTH.current.name }]);
-    kcCloseEditor(true); kcOpenTo(v.menuId); toast("Document saved"); setState({ full: { kind: "article", id: ed.id } });
+    kcCloseEditor(true); kcShowInMenu(ed.id); toast("Document saved"); setState({ full: { kind: "article", id: ed.id } });
   } catch (e) {
     console.error(e);
     // Put the list back to what the database holds, and keep the editor open with the text in it.

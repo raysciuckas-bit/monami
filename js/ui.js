@@ -20,13 +20,15 @@ let state = {
 function setState(p) { Object.assign(state, p); render(); }
 function setF(page, k, v) { state.f[page] = { ...(state.f[page] || {}), [k]: v }; render(); }
 const F = page => state.f[page] || {};
-function navTo(page, filters) { if (filters) state.f[page] = { ...filters }; setState({ page, preview: null, full: null, modal: null }); document.querySelector(".main-content")?.scrollTo(0, 0); }
+/* The Knowledge Center editor asks before unsaved text is lost. */
+const leaveEditor = () => typeof kcLeaveEditor !== "function" || kcLeaveEditor();
+function navTo(page, filters) { if (!leaveEditor()) return; if (filters) state.f[page] = { ...filters }; setState({ page, preview: null, full: null, modal: null }); document.querySelector(".main-content")?.scrollTo(0, 0); }
 
 /* Single click → preview popup. Double click → full screen.
    The single click waits briefly so a double click doesn't flash the preview. */
 let clickTimer = null;
 function openPreview(kind, id) { clearTimeout(clickTimer); clickTimer = setTimeout(() => setState({ preview: { kind, id } }), 230); }
-function openFull(kind, id) { clearTimeout(clickTimer); setState({ preview: null, full: { kind, id } }); }
+function openFull(kind, id) { clearTimeout(clickTimer); if (!leaveEditor()) return; if (kind === "article") kcShowInMenu(id); setState({ preview: null, full: { kind, id } }); }
 const clickAttrs = (kind, id) => `onclick="openPreview('${kind}','${esc(id)}')" ondblclick="openFull('${kind}','${esc(id)}')"`;
 const rowAttrs = (kind, id) => `class="clickable" ${clickAttrs(kind, id)}`;
 const nameLink = (kind, id, text) => `<span class="link" onclick="event.stopPropagation();openFull('${kind}','${esc(id)}')">${esc(text)}</span>`;
@@ -189,6 +191,7 @@ function navButton(n, child) {
 }
 function navHtml() {
   const main = NAV_MAIN.map(n => {
+    if (n.key === "knowledge") return AUTH.can(n.key) ? kcNav(n) : "";   // its menus and submenus come from the Knowledge Center
     if (!n.children) return AUTH.can(n.key) ? navButton(n) : "";
     const kids = n.children.filter(c => AUTH.can(c.key)); if (!kids.length) return "";
     const open = navGroupOpen(n.key), hasActive = kids.some(c => c.key === state.page);
@@ -213,7 +216,7 @@ function globalSearchResults(q) {
     ...DB.all("entities").filter(e => hit(e.name) || hit(e.code)).map(e => ({ kind: "entity", id: e.id, label: e.name, sub: "Entity" })),
     ...DB.all("properties").filter(p => hit(p.name) || hit(p.code) || hit(p.address) || hit(p.city)).map(p => ({ kind: "property", id: p.id, label: p.name, sub: "Property · " + (p.code || "") })),
     ...DB.all("tenants").filter(t => hit(t.name) || hit(t.code)).map(t => ({ kind: "tenant", id: t.id, label: t.name, sub: "Tenant · " + (t.code || "") })),
-    ...(typeof kcVisible === "function" ? kcVisible() : []).filter(a => hit(a.title) || hit(a.summary)).map(a => ({ kind: "article", id: a.id, label: a.title, sub: a.type + " · " + kcPathText(a.menuId) })),
+    ...(typeof kcVisible === "function" ? kcVisible() : []).filter(a => hit(a.title) || hit(a.summary)).map(a => ({ kind: "article", id: a.id, label: a.title, sub: kcPathText(a.menuId) })),
   ].filter(r => AUTH.can(KIND_SECTION[r.kind])).slice(0, 12);
 }
 
@@ -277,7 +280,7 @@ function render() {
   const gate = authScreen(); if (gate) { document.getElementById("app").innerHTML = gate; return; }
   const s = state, me = AUTH.current;
   const results = globalSearchResults(s.search);
-  const focus = document.activeElement?.id;
+  const focus = document.activeElement?.id, navTop = document.querySelector(".sidebar nav")?.scrollTop || 0;
   const cur = NAV.find(n => n.key === s.page) || NAV[0];
   const initials = esc((me.name || "G").split(" ").map(x => x[0]).join("").slice(0, 2).toUpperCase());
   document.getElementById("app").innerHTML = `
@@ -306,13 +309,14 @@ function render() {
         </div>
       </div>
       <div class="main-content">${AUTH.can(cur.key) ? (PAGES[s.page] || PAGES.dashboard)() : noAccess(cur.label)}</div>
+      ${s.full && FULL[s.full.kind] ? `<div class="fullscreen">${kindAllowed(s.full.kind) ? FULL[s.full.kind](s.full.id) : fullScreen("No access", "", noAccessText(s.full.kind))}</div>` : ""}
     </div>
     ${s.preview && PREVIEW[s.preview.kind] ? `<div class="overlay" onclick="if(event.target===this)setState({preview:null})">${kindAllowed(s.preview.kind) ? PREVIEW[s.preview.kind](s.preview.id) : popup("No access", "", noAccessText(s.preview.kind))}</div>` : ""}
-    ${s.full && FULL[s.full.kind] ? `<div class="fullscreen">${kindAllowed(s.full.kind) ? FULL[s.full.kind](s.full.id) : fullScreen("No access", "", noAccessText(s.full.kind))}</div>` : ""}
     ${s.modal ? renderModal(s.modal) : ""}`;
+  document.querySelector(".sidebar nav").scrollTop = navTop;
   if (focus === "gsearch") { const i = document.getElementById("gsearch"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
 }
 document.addEventListener("keydown", e => {
-  if (e.key !== "Escape") return;
+  if (e.key !== "Escape" || (document.getElementById("kc-editor") && !state.modal)) return;   // the editor stays open
   if (state.modal) setState({ modal: null }); else if (state.preview) setState({ preview: null }); else if (state.full) setState({ full: null }); else if (state.search) setState({ search: "" });
 });
