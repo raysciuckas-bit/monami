@@ -306,7 +306,7 @@ table { border-spacing:0; width:100%; }
 .kc-caret span { display:flex; transition:transform .15s; }
 .kc-caret span.open { transform:rotate(90deg); }
 .kc-caret .ico { width:13px; height:13px; }
-.kc-node.add .kc-name { color:#64748b; }
+.kc-node.doc .kc-name { font-weight:400; }
 /* Home screen */
 .kc-hero { text-align:center; padding:14px 10px 20px; }
 .kc-hero h2 { font-size:22px; margin-bottom:8px; }
