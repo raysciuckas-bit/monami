@@ -8,6 +8,7 @@
                attachments and images:[{id,name,size,storagePath|dataUrl}],
                createdAt, updatedAt, updatedByName}
    Pictures in the text are stored as files; the body only holds <img data-file="id">.
+   Note, Warning and Example boxes are <div data-callout="note">; css/app.css adds the title, icon and colors.
    ===================================================================== */
 const KC_STATUS = ["Published", "Draft"], KC_MAX_MB = 25;
 
@@ -20,6 +21,7 @@ if (typeof KIND_SECTION !== "undefined") KIND_SECTION.article = "knowledge";   /
    Text pasted from Word, Google Docs or the web is reduced to plain formatting.
    Runs on paste, on save and again before display, so nothing else can get through. */
 const KC_TAGS = { H1: "h2", H2: "h2", H3: "h3", H4: "h3", H5: "h3", H6: "h3", P: "p", UL: "ul", OL: "ol", LI: "li", B: "strong", STRONG: "strong", I: "em", EM: "em", U: "u", BLOCKQUOTE: "blockquote", TABLE: "table", THEAD: "thead", TBODY: "tbody", TR: "tr", TH: "th", TD: "td", A: "a" };
+const KC_CALLOUTS = { note: "Note", warning: "Warning", example: "Example" };
 const KC_DROP = new Set(["SCRIPT", "STYLE", "HEAD", "TITLE", "META", "LINK", "TEMPLATE", "IFRAME", "OBJECT", "SVG", "MATH", "NOSCRIPT", "TEXTAREA", "SELECT", "BUTTON"]);
 const KC_BLOCKS = "p,div,ul,ol,table,h1,h2,h3,h4,h5,h6,blockquote";
 function kcClean(html, show) {   // show: include the address of pictures, for display only
@@ -30,6 +32,10 @@ function kcClean(html, show) {   // show: include the address of pictures, for d
     if (n.tagName === "IMG") {
       const id = n.getAttribute("data-file") || ""; if (!/^\w+$/.test(id)) return "";
       return `<img data-file="${id}" alt="${esc(n.getAttribute("alt") || "")}"${show && KC_URLS.get(id) ? ` src="${esc(KC_URLS.get(id).url)}"` : ""}>`;
+    }
+    if (n.tagName === "DIV" && KC_CALLOUTS[n.getAttribute("data-callout")]) {
+      const inner = walk(n); if (!inner.trim()) return "";
+      return `<div data-callout="${n.getAttribute("data-callout")}">${n.querySelector(KC_BLOCKS) ? inner : `<p>${inner}</p>`}</div>`;
     }
     let inner = walk(n), tag = KC_TAGS[n.tagName];
     const weight = n.style?.fontWeight || "";
@@ -174,7 +180,7 @@ function kcIntro() {
   return `<div class="grid-2 kc-help" ${kcCanEdit() ? "" : `style="grid-template-columns:1fr"`}>${card("How to use the Knowledge Center", `<ol>
       <li><b>Browse:</b> click Knowledge Center in the sidebar, then a menu. Its submenus and documents open below it.</li>
       <li><b>Search:</b> type any word above. The search looks at titles and the full text of every document.</li>
-      <li><b>Read:</b> click a document to open it. The original Word or PDF file, if there is one, is under Attached files.</li></ol>`)}
+      <li><b>Read:</b> click a document to open it. Click a picture to see it larger. The original Word or PDF file, if there is one, is under Attached files.</li></ol>`)}
     ${kcCanEdit() ? card("Adding documents", `<ol>
       <li><b>Upload Word or PDF</b> opens an existing document in the edit screen. Word files come in best.</li>
       <li><b>+ New Document</b> starts a blank one.</li>
@@ -255,16 +261,19 @@ function kcEdit(id, up) {
       ${formFields([{ k: "summary", label: "Short summary (optional)", value: a.summary }])}
       <div class="form-row"><label id="kc-body-label">Steps and details</label>
         <div class="kc-tools" onmousedown="event.preventDefault()">
-          ${[["formatBlock", "Heading", "h2"], ["formatBlock", "Subheading", "h3"], ["formatBlock", "Text", "p"], ["bold", "<b>B</b>"], ["italic", "<i>I</i>"], ["insertOrderedList", "1. Steps"], ["insertUnorderedList", "• Bullets"]].map(([c, l, v]) => `<button type="button" title="${c === "bold" ? "Bold" : c === "italic" ? "Italic" : ""}" onclick="kcFormat('${c}','${v || ""}')">${l}</button>`).join("")}<button type="button" onclick="kcLink()">Link</button></div>
-        <div class="kc-body kc-write" id="kc-write" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="kc-body-label" onpaste="kcPaste(event)">${kcClean(a.body, true) || "<p><br></p>"}</div>
-        <div class="hint" style="margin-top:5px">Pasting keeps headings, steps and tables, but not pictures. To bring in pictures, upload the Word document.</div></div>
+          ${[["formatBlock", "Heading", "h2"], ["formatBlock", "Subheading", "h3"], ["formatBlock", "Text", "p"], ["bold", "<b>B</b>"], ["italic", "<i>I</i>"], ["insertOrderedList", "1. Steps"], ["insertUnorderedList", "• Bullets"]].map(([c, l, v]) => `<button type="button" title="${c === "bold" ? "Bold" : c === "italic" ? "Italic" : ""}" onclick="kcFormat('${c}','${v || ""}')">${l}</button>`).join("")}<button type="button" onclick="kcLink()">Link</button>
+          <span class="kc-sep"></span>${Object.entries(KC_CALLOUTS).map(([k, l]) => `<button type="button" title="Put the selected paragraph in a ${l} box. Click again to remove it." onclick="kcCallout('${k}')"><i class="kc-ci" data-ci="${k}"></i>${l}</button>`).join("")}
+          <span class="kc-sep"></span><button type="button" title="Insert image" aria-label="Insert image" onclick="kcPickImage()"><i class="kc-ci" data-ci="image"></i></button></div>
+        <input id="kc-image" type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple aria-label="Insert image" style="display:none" onchange="const f=[...this.files];this.value='';kcAddImages(f,KC_AT)">
+        <div class="kc-body kc-write" id="kc-write" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="kc-body-label" onpaste="kcPaste(event)" onkeydown="kcEnter(event)" ondragover="event.preventDefault()" ondrop="kcDrop(event)">${kcClean(a.body, true) || "<p><br></p>"}</div>
+        <div class="hint" style="margin-top:5px">For a Note, Warning or Example box, select a paragraph and click the button. Pictures are sized for you; you can also paste a screenshot.</div></div>
       <div class="form-row"><label>Attached files (up to ${KC_MAX_MB} MB each)</label><div id="kc-files"></div><input type="file" multiple aria-label="Attach files" onchange="kcAddFiles(this)"></div>
     </div></div></div>`;
   // Escape closes the editor only, not the article behind it.
   el.addEventListener("keydown", e => { if (e.key === "Escape") { e.stopPropagation(); kcCloseEditor(); } });
   document.body.appendChild(el);
   document.execCommand("defaultParagraphSeparator", false, "p");
-  kcFillMenus(kcMenu(a.menuId) ? a.menuId : ""); kcDrawFiles(); kcShowFiles(KC_ED.images);
+  kcTail(); kcFillMenus(kcMenu(a.menuId) ? a.menuId : ""); kcDrawFiles(); kcShowFiles(KC_ED.images);
   KC_ED.orig = up ? null : kcSnapshot();   // an upload counts as unsaved from the start
   const t = el.querySelector("[name=title]"); t.focus(); t.select();
 }
@@ -280,7 +289,7 @@ async function kcAddMenuHere() {
 }
 /* Called before anything else takes over the screen. False means stay in the editor. */
 function kcLeaveEditor() { if (KC_ED) kcCloseEditor(); return !KC_ED; }
-const kcValues = () => ({ ...readForm(document.getElementById("kc-form")), body: kcClean(document.getElementById("kc-write").innerHTML) });
+const kcValues = () => ({ ...readForm(document.getElementById("kc-form")), body: kcClean(document.getElementById("kc-write").innerHTML).replace(/(<p>(<br>|\s)*<\/p>\s*)+$/, "") });
 const kcSnapshot = () => JSON.stringify([kcValues(), KC_ED.files.map(f => f.id), KC_ED.pending.length]);
 function kcCloseEditor(force) {
   if (!KC_ED || (KC_ED.saving && !force)) return;
@@ -295,11 +304,102 @@ function kcLink() {
   if (!/^(https?:\/\/|mailto:)/i.test(url)) url = "https://" + url;
   box.focus(); sel.removeAllRanges(); sel.addRange(range); document.execCommand("createLink", false, url);
 }
-function kcPaste(e) {
-  const html = e.clipboardData.getData("text/html"); if (!html) return;   // plain text: the browser handles it
-  e.preventDefault(); document.execCommand("insertHTML", false, kcClean(html, true));
-  if (/<img\b(?![^>]*data-file)/i.test(html)) toast("Pictures can't be pasted. Upload the Word document to bring them in.");
+/* The selection, if it is inside the text being written. */
+function kcRange() {
+  const sel = getSelection(), box = document.getElementById("kc-write");
+  return sel.rangeCount && box.contains(sel.getRangeAt(0).commonAncestorContainer) ? sel.getRangeAt(0) : null;
 }
+/* Puts the selected paragraphs in a Note, Warning or Example box. Clicking the same button again takes
+   the box off; clicking another one changes its kind. */
+function kcCallout(kind) {
+  const box = document.getElementById("kc-write"), range = kcRange();
+  if (!range) return toast("Select a paragraph first");
+  const at = range.commonAncestorContainer, el = at.nodeType === 1 ? at : at.parentElement, inside = el.closest("[data-callout]");
+  const a = range.startContainer, ao = range.startOffset, b = range.endContainer, bo = range.endOffset;
+  if (inside && box.contains(inside)) {
+    if (inside.dataset.callout === kind) inside.replaceWith(...inside.childNodes); else inside.dataset.callout = kind;
+  } else {
+    // Within one step or table cell only that step or cell is boxed; otherwise whole paragraphs are.
+    const cell = el.closest("li,td,th"), home = cell && box.contains(cell) ? cell : box;
+    let nodes = [...home.childNodes].filter(n => !(home.tagName === "LI" && /^[OU]L$/.test(n.nodeName)));
+    if (home === box || home.querySelector(":scope > p")) nodes = nodes.filter(n => range.intersectsNode(n));
+    nodes = nodes.filter(n => n.nodeType === 1 || n.nodeValue?.trim());
+    if (!nodes.length || !nodes.some(n => n.textContent.trim() || n.nodeName === "IMG" || n.querySelector?.("img"))) return toast("Select a paragraph first");
+    const wrap = document.createElement("div"); wrap.dataset.callout = kind;
+    nodes[0].before(wrap);
+    let line = null;   // loose text goes into a paragraph
+    nodes.forEach(n => {
+      if (n.nodeType === 1 && n.dataset.callout) { wrap.append(...n.childNodes); n.remove(); line = null; }
+      else if (n.nodeType === 1 && n.matches(KC_BLOCKS)) { wrap.append(n); line = null; }
+      else { if (!line) wrap.append(line = document.createElement("p")); line.append(n); }
+    });
+  }
+  kcTail();
+  try { getSelection().setBaseAndExtent(a, ao, b, bo); } catch { /* the text moved; the cursor stays where the browser puts it */ }
+  box.focus();
+}
+/* Always leaves a line to type on after a box at the end. */
+function kcTail() { const box = document.getElementById("kc-write"); if (box.lastElementChild?.dataset.callout) box.insertAdjacentHTML("beforeend", "<p><br></p>"); }
+/* Enter on an empty line at the end of a box leaves the box. */
+function kcEnter(e) {
+  if (e.key !== "Enter" || e.shiftKey) return;
+  const range = kcRange(); if (!range?.collapsed) return;
+  const n = range.startContainer, p = (n.nodeType === 1 ? n : n.parentElement).closest("p"), co = p?.parentElement;
+  if (!co?.dataset.callout || p.nextElementSibling || !p.previousElementSibling || p.textContent.trim() || p.querySelector("img")) return;
+  e.preventDefault(); co.after(p); getSelection().collapse(p, 0);
+}
+
+/* ---------------- Pictures ----------------
+   Every picture gets the same look from css/app.css: shown up to a set size, with a border.
+   One that is bigger than that opens in a popup when a reader clicks it.               */
+let KC_AT = null;   // where the cursor was before the file window opened
+function kcPickImage() { KC_AT = kcRange()?.cloneRange() || null; document.getElementById("kc-image").click(); }
+function kcAddImages(files, range) {
+  const ok = [...files].filter(f => {
+    if (!/^image\/(png|jpeg|gif|webp)$/.test(f.type)) { toast(`${f.name || "This picture"} can't be used. Use a PNG, JPG, GIF or WebP picture.`); return false; }
+    if (f.size > KC_MAX_MB * 1048576) { toast(`${f.name} is over ${KC_MAX_MB} MB`); return false; }
+    return true;
+  });
+  if (!ok.length || !KC_ED) return;
+  const box = document.getElementById("kc-write"), sel = getSelection(); box.focus();
+  if (range && box.contains(range.commonAncestorContainer)) { sel.removeAllRanges(); sel.addRange(range); }
+  else { sel.selectAllChildren(box); sel.collapseToEnd(); }
+  if (!sel.isCollapsed) sel.collapseToEnd();   // add after the selected text, never in place of it
+  document.execCommand("insertHTML", false, ok.map(f => {
+    const id = uid("img"); KC_ED.newImages.push({ id, blob: f }); KC_URLS.set(id, { url: URL.createObjectURL(f), at: Infinity });
+    return `<img data-file="${id}" alt="${esc((f.name || "Picture").replace(/\.\w+$/, "").replace(/_+/g, " "))}" src="${esc(KC_URLS.get(id).url)}">`;
+  }).join(""));
+}
+/* "load" doesn't bubble, so it is caught on the way down. */
+document.addEventListener("load", e => {
+  const i = e.target; if (i.tagName !== "IMG" || !i.closest(".kc-read .kc-body")) return;
+  if (i.naturalWidth <= i.clientWidth + 1 && i.naturalHeight <= i.clientHeight + 1) return;
+  i.classList.add("zoom"); i.title = "Click to enlarge"; i.tabIndex = 0; i.setAttribute("role", "button");
+}, true);
+document.addEventListener("click", e => { if (e.target.matches?.(".kc-read img.zoom")) { e.preventDefault(); kcZoom(e.target); } });
+document.addEventListener("keydown", e => {
+  const open = document.getElementById("kc-zoom");
+  if (open && e.key === "Escape") { e.stopPropagation(); open.remove(); }   // closes the picture, not the document
+  else if (!open && (e.key === "Enter" || e.key === " ") && e.target.matches?.(".kc-read img.zoom")) { e.preventDefault(); kcZoom(e.target); }
+}, true);
+function kcZoom(img) {
+  const el = document.createElement("div"); el.id = "kc-zoom"; el.className = "overlay"; el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true"); el.setAttribute("aria-label", img.alt || "Picture");
+  el.innerHTML = `<div class="kc-zoom-box"><button class="x-btn" aria-label="Close">×</button><div class="kc-zoom-pic"><img src="${esc(img.src)}" alt="${esc(img.alt)}"></div></div>`;
+  el.addEventListener("click", e => {
+    if (e.target === el || e.target.closest(".x-btn")) { el.remove(); img.focus(); }
+    else if (e.target.tagName === "IMG") e.target.parentElement.classList.toggle("full");   // fit to the window, or actual size
+  });
+  document.body.appendChild(el); el.querySelector(".x-btn").focus();
+}
+function kcPaste(e) {
+  const d = e.clipboardData, html = d.getData("text/html"), pics = [...d.files].filter(f => /^image\//.test(f.type));
+  if (pics.length && !kcText(html)) { e.preventDefault(); return kcAddImages(pics, kcRange()); }   // a screenshot or a copied picture
+  if (!html) return;   // plain text: the browser handles it
+  e.preventDefault(); document.execCommand("insertHTML", false, kcClean(html, true));
+  if (/<img\b(?![^>]*data-file)/i.test(html)) toast("Pictures don't come along with pasted text. Add them with the picture button.");
+}
+/* Without this the browser would open a dropped file and lose the page. */
+function kcDrop(e) { if (!e.dataTransfer.files.length) return; e.preventDefault(); kcAddImages(e.dataTransfer.files, kcRange()); }
 function kcAddFiles(input) {
   [...input.files].forEach(f => { if (f.size > KC_MAX_MB * 1048576) toast(`${f.name} is over ${KC_MAX_MB} MB`); else KC_ED.pending.push(f); });
   input.value = ""; kcDrawFiles();
