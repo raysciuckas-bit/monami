@@ -211,14 +211,51 @@ async function clearAllData() {
 }
 
 /* ======================= USERS ======================= */
+/* Last sign-in comes from Supabase Auth (admins only, supabase/user_sign_ins.sql). */
+const SIGNINS = { map: null, loading: false, missing: false };
+async function loadSignIns() {
+  if (SIGNINS.loading || !SHARED || !AUTH.isAdmin()) return; SIGNINS.loading = true;
+  const { data, error } = await DB.backend.client.rpc("user_sign_ins");
+  SIGNINS.loading = false;
+  if (error) { console.warn(error); SIGNINS.missing = true; SIGNINS.map = new Map(); }
+  else SIGNINS.map = new Map((data || []).map(r => [norm(r.email), r]));
+  if (state.page === "users") render();
+}
+const fmtDateTime = d => d ? new Date(d).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }) : "—";
+function signInCell(u) {
+  if (!SIGNINS.map) return `<span class="hint">…</span>`;
+  if (SIGNINS.missing) return `<span class="hint" title="Run supabase/user_sign_ins.sql in Supabase">Not available yet</span>`;
+  const r = SIGNINS.map.get(norm(u.email));
+  if (r?.last_sign_in_at) return fmtDateTime(r.last_sign_in_at);
+  return `<span class="hint">${u.invitedAt ? "Invited " + fmtDate(u.invitedAt) + ", never signed in" : "Never"}</span>`;
+}
+/* Email the user a sign-in link. On first sign-in the app asks them to create a password. */
+async function inviteUser(id, quiet) {
+  const u = DB.get("users", id); if (!u?.email) return toast("Add an email first");
+  if (!SHARED) { if (!quiet) toast("Emails can only be sent when the shared database is connected"); return; }
+  const { error } = await DB.backend.client.auth.signInWithOtp({ email: u.email, options: { shouldCreateUser: true, emailRedirectTo: appUrl() } });
+  if (error) return toast("Couldn't email " + u.email + ": " + error.message);
+  DB.upsert("users", { ...u, invitedAt: new Date().toISOString() }); toast("Sign-in email sent to " + u.email); render();
+}
+async function deleteUser(id) {
+  const u = DB.get("users", id); if (!u || !AUTH.canDelete()) return;
+  if (u.id === AUTH.current.id) return toast("You can't delete yourself");
+  if (u.role === "Admin" && DB.where("users", x => x.role === "Admin").length < 2) return toast("Keep at least one Admin");
+  const props = DB.where("properties", p => p.assetManagerId === id || p.propertyManagerId === id || p.leasingRepId === id);
+  if (!confirm(`Delete ${u.name}? They lose access to Mon Ami ERP right away.${props.length ? ` They're assigned to ${props.length} propert${props.length > 1 ? "ies" : "y"}, which will show as unassigned.` : ""} Their past activity stays. This can't be undone.`)) return;
+  props.forEach(p => DB.upsert("properties", { ...p, ...(p.assetManagerId === id && { assetManagerId: null }), ...(p.propertyManagerId === id && { propertyManagerId: null }), ...(p.leasingRepId === id && { leasingRepId: null }) }));
+  await DB.remove("users", id); setState({ modal: null, preview: null, full: null }); toast(u.name + " deleted");
+}
 PAGES.users = () => {
+  if (!SIGNINS.map) loadSignIns();
   const rows = [...DB.all("users")].sort((a, b) => (a.name || "").localeCompare(b.name || ""));
   const assigned = u => DB.where("properties", p => p.assetManagerId === u.id || p.propertyManagerId === u.id || p.leasingRepId === u.id).length;
-  return `<div class="toolbar"><span class="hint">Mon Ami team members. Admins set None, View or Edit for each section. Only Admins can delete data, upload data or change users.</span><div class="page-actions">${AUTH.isAdmin() ? `<button class="btn gold" onclick="editUser()">+ Add User</button>` : ""}</div></div>` +
+  return `<div class="toolbar"><span class="hint">Mon Ami team members. Adding a user emails them a sign-in link, then they choose a password. Admins set None, View or Edit for each section.</span><div class="page-actions">${AUTH.isAdmin() ? `<button class="btn gold" onclick="editUser()">+ Add User</button>` : ""}</div></div>` +
     card(`Mon Ami Users (${rows.length})`, table([
       { h: "Name", r: u => `<b>${esc(u.name)}</b>` }, { h: "Email", r: u => esc(u.email || "") }, { h: "Phone", r: u => esc(u.phone || "") },
       { h: "Role", r: u => `<span class="badge ${u.role === "Admin" ? "b-gold" : "b-gray"}">${esc(u.role)}</span>` },
       { h: "Access", r: u => accessChips(u) },
+      ...(AUTH.isAdmin() && SHARED ? [{ h: "Last signed in", r: u => signInCell(u) }] : []),
       { h: "Properties assigned", cls: "r", r: u => num(assigned(u)) },
       { h: "Leasing activity (30 days)", cls: "r", r: u => num(DB.where("leasingActivity", a => a.by === u.id && daysSince(a.createdAt) <= 30).length) },
     ], rows, "user"));
@@ -226,10 +263,10 @@ PAGES.users = () => {
 PREVIEW.user = id => {
   const u = DB.get("users", id); if (!u) return "";
   const props = DB.where("properties", p => p.assetManagerId === id || p.propertyManagerId === id || p.leasingRepId === id);
-  return popup(esc(u.name), esc(u.role), `<div class="info-grid">${info("Email", esc(u.email))}${info("Phone", esc(u.phone))}</div>
+  return popup(esc(u.name), esc(u.role), `<div class="info-grid">${info("Email", esc(u.email))}${info("Phone", esc(u.phone))}${AUTH.isAdmin() && SHARED ? info("Last signed in", signInCell(u)) : ""}</div>
     <div class="section-title">Access</div>${accessChips(u, true)}
     <div class="section-title">Assigned properties (${props.length})</div>${props.slice(0, 12).map(p => `<div class="feed-item">${nameLink("property", p.id, p.name)} <span class="hint">${[p.assetManagerId === id && "Asset manager", p.propertyManagerId === id && "Property manager", p.leasingRepId === id && "Leasing rep"].filter(Boolean).join(", ")}</span></div>`).join("")}`,
-    AUTH.isAdmin() ? `<button class="btn primary" onclick="editUser('${esc(id)}')">Edit</button>` : "");
+    AUTH.isAdmin() ? `<button class="btn" onclick="inviteUser('${esc(id)}')">Resend sign-in email</button><button class="btn primary" onclick="editUser('${esc(id)}')">Edit</button>` : "");
 };
 FULL.user = id => { const u = DB.get("users", id); return fullScreen(esc(u.name), esc(u.role), `<div class="card"><div class="card-body">${PREVIEW.user(id).replace(/<div class="popup-header">[\s\S]*?<\/div><\/div>/, "")}</div></div>`); };
 /* Section access shown as chips: "Leasing & Sales: Edit". Admins have full access. */
@@ -243,15 +280,18 @@ function editUser(id) {
   if (!AUTH.isAdmin()) return toast("Only admins can change users");
   const u = id ? DB.get("users", id) : { role: "Viewer", access: {} };
   openForm(id ? "Edit User" : "Add User", [
-    { k: "name", label: "Name", value: u.name }, { k: "email", label: "Email", type: "email", value: u.email },
+    { k: "name", label: "Name", value: u.name }, { k: "email", label: id ? "Email (changing it sends a new sign-in email)" : "Email (we'll email a sign-in link)", type: "email", value: u.email },
     { k: "phone", label: "Phone", value: u.phone }, { k: "role", label: "Role", type: "select", options: ROLES, value: u.role },
     { k: "access", label: "Section access (Admins always have full access; Dashboard is open to everyone)", type: "access", value: u.access || {}, span: 2 },
   ], v => {
     if (!v.name) { toast("Name is required"); return false; }
     if (!v.email) { toast("Email is required so they can sign in"); return false; }
+    if (DB.all("users").some(x => x.id !== u.id && norm(x.email) === norm(v.email))) { toast("Another user already has this email"); return false; }
     const access = {}; SECTIONS.forEach(s => { const l = (v.access || {})[s.key]; access[s.key] = ACCESS_LEVELS.includes(l) && !(l === "edit" && s.noEdit) ? l : "none"; });
-    DB.upsert("users", { ...u, ...v, access, id: u.id }); toast("User saved");
-  });
+    const emailChanged = !id || norm(u.email) !== norm(v.email);
+    const saved = DB.upsert("users", { ...u, ...v, access, id: u.id }); toast("User saved");
+    if (emailChanged && SHARED) inviteUser(saved.id, true);
+  }, { footLeft: id && AUTH.canDelete() && id !== AUTH.current.id ? `<button class="btn danger" onclick="deleteUser('${esc(id)}')">Delete user</button>` : "" });
 }
 
 /* ======================= COLLECTIONS (placeholder) ======================= */
