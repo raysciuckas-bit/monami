@@ -19,6 +19,8 @@ const TABLES = {
   entityFinancials:   "Entity Financials",
   arAging:            "Collections AR",
   files:              "Uploaded Files",
+  knowledgeMenus:     "Knowledge Center Menus",
+  knowledge:          "Knowledge Center",
 };
 
 /* ---------- Browser-only storage (used until Supabase is configured) ---------- */
