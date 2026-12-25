@@ -321,3 +321,6 @@ table { border-spacing:0; width:100%; }
 .access-chips { display:flex; flex-wrap:wrap; gap:4px; }
 .access-chip { font-size:11px; padding:2px 7px; border-radius:6px; background:#eef1f5; color:var(--text-2); white-space:nowrap; }
 .access-chip.edit { background:#fdf3dc; color:#8a6410; }
+.auth-card .auth-alt { text-align:center; margin-top:12px; }
+.btn.danger { color:#b42318; border-color:#f4c7c3; }
+.btn.danger:hover { background:#fef3f2; }

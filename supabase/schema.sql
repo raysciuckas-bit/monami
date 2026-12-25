@@ -113,3 +113,14 @@ create policy "members read collateral" on storage.objects for select to authent
 drop policy if exists "members upload collateral" on storage.objects;
 create policy "members upload collateral" on storage.objects for insert to authenticated
   with check (bucket_id = 'collateral' and (public.is_admin() or public.can_edit(array['leasing','knowledge'])));
+
+-- Last sign-in times for the Mon Ami Users screen (Admins only).
+create or replace function public.user_sign_ins()
+returns table (email text, last_sign_in_at timestamptz, email_confirmed_at timestamptz)
+language sql stable security definer set search_path = public, auth as $$
+  select u.email::text, u.last_sign_in_at, u.email_confirmed_at
+  from auth.users u
+  where public.is_admin()
+$$;
+revoke all on function public.user_sign_ins() from public, anon;
+grant execute on function public.user_sign_ins() to authenticated;
