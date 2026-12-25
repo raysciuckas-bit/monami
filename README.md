@@ -70,6 +70,7 @@ Each database also has a CSV template on the Data Uploads page.
 - `js/leasing.js` Leasing & Sales pipelines
 - `js/dashboard.js` landing dashboard
 - `js/admin.js` Data Uploads, Users, Collections placeholder
+- `js/knowledge-editor.js` step numbering and table editing in the Knowledge Center edit screen
 - `js/knowledge-import.js` reads uploaded Word (.docx) and PDF files into the edit screen
 - `js/knowledge.js` Knowledge Center: processes and SOPs, its tiered menus in the sidebar, with attachments in the `collateral`
   storage bucket. Drafts are hidden in the app from anyone without Edit access, but the database

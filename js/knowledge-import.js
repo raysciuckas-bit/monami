@@ -19,7 +19,27 @@ async function kcReadWord(file) {
       return { src: "", "data-file": id };
     }),
   });
-  return { html: out.value, images, notes: skipped ? [`${plural(skipped, "picture", "pictures")} couldn't be brought in. The original file is attached.`] : [] };
+  return { html: await kcWordSteps(file, out.value), images, notes: skipped ? [`${plural(skipped, "picture", "pictures")} couldn't be brought in. The original file is attached.`] : [] };
+}
+
+/* Word can carry a numbered list on after a paragraph or picture, which the reader above drops.
+   Each list item is matched to its paragraph in the file; the same list number means it carries on. */
+async function kcWordSteps(file, html) {
+  try {
+    const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+    const xml = new DOMParser().parseFromString(await (await JSZip.loadAsync(file)).file("word/document.xml").async("string"), "application/xml");
+    const val = (p, k) => p.getElementsByTagNameNS(W, k)[0]?.getAttributeNS(W, "val");
+    const nums = [...xml.getElementsByTagNameNS(W, "p")].map(p => { const n = p.getElementsByTagNameNS(W, "numPr")[0]; return n && { id: val(n, "numId"), level: val(n, "ilvl") || "0" }; }).filter(n => n && n.id !== "0" && n.id && n.level === "0").map(n => n.id);
+    const doc = new DOMParser().parseFromString(html, "text/html"), items = [...doc.querySelectorAll("li")].filter(li => !li.parentElement.closest("li"));
+    if (items.length !== nums.length) return html;   // can't be matched up safely, so leave the lists as they came
+    let prev = null;
+    items.forEach((li, i) => {
+      const ol = li.parentElement; if (ol.tagName !== "OL" || ol.closest("td,th") || li.previousElementSibling) return;
+      if (prev && prev.id === nums[i]) { ol.setAttribute("data-cont", "1"); ol.setAttribute("start", prev.next); }
+      prev = { id: nums[i], next: (parseInt(ol.getAttribute("start"), 10) || 1) + ol.children.length };
+    });
+    return doc.body.innerHTML;
+  } catch (e) { console.warn("Step numbering not read from the Word file", e); return html; }
 }
 
 /* A PDF has no headings, lists or paragraphs, only text at positions on a page.
