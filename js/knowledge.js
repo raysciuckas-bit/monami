@@ -51,9 +51,15 @@ function kcClean(html, show) {   // show: include the address of pictures, for d
     const start = tag === "ol" ? parseInt(n.getAttribute("start"), 10) : 0;
     const span = tag === "td" || tag === "th" ? ["colspan", "rowspan"].map(a => { const v = parseInt(n.getAttribute(a), 10); return v > 1 ? ` ${a}="${v}"` : ""; }).join("") : "";
     const type = tag === "ol" && /^[aAiI]$/.test(n.getAttribute("type") || "") ? ` type="${n.getAttribute("type")}"` : "";
-    return `<${tag}${type}${start > 1 ? ` start="${start}"` : ""}${span}>${inner}</${tag}>`;
+    const cont = tag === "ol" && n.hasAttribute("data-cont") ? ` data-cont="1"` : "";   // carries on from the steps before it
+    return `<${tag}${type}${cont}${start > 1 ? ` start="${start}"` : ""}${span}>${tag === "table" ? kcColgroup(n) : ""}${inner}</${tag}>`;
   }).join("");
   return walk(new DOMParser().parseFromString(String(html || ""), "text/html").body);
+}
+/* Column widths set in the edit screen (percentages only; widths from Word are left to the page). */
+function kcColgroup(table) {
+  const w = [...table.children].filter(c => c.tagName === "COLGROUP").flatMap(g => [...g.children]).map(c => (c.style.width.match(/^(\d{1,3}(?:\.\d+)?)%$/) || [])[1]);
+  return w.length && w.length <= 30 && w.every(Boolean) ? `<colgroup>${w.map(x => `<col style="width:${x}%">`).join("")}</colgroup>` : "";
 }
 const kcText = html => new DOMParser().parseFromString(String(html || "").replace(/<(\/(p|h2|h3|li|td|th|tr|blockquote)|br)>/g, " $&"), "text/html").body.textContent.replace(/\s+/g, " ").trim();
 
@@ -180,7 +186,7 @@ function kcIntro() {
   return `<div class="grid-2 kc-help" ${kcCanEdit() ? "" : `style="grid-template-columns:1fr"`}>${card("How to use the Knowledge Center", `<ol>
       <li><b>Browse:</b> click Knowledge Center in the sidebar, then a menu. Its submenus and documents open below it.</li>
       <li><b>Search:</b> type any word above. The search looks at titles and the full text of every document.</li>
-      <li><b>Read:</b> click a document to open it. Click a picture to see it larger. The original Word or PDF file, if there is one, is under Attached files.</li></ol>`)}
+      <li><b>Read:</b> click a document to open it. Click a picture to see it larger. The original Word or PDF file, if there is one, is at the bottom under Attached files.</li></ol>`)}
     ${kcCanEdit() ? card("Adding documents", `<ol>
       <li><b>Upload Word or PDF</b> opens an existing document in the edit screen. Word files come in best.</li>
       <li><b>+ New Document</b> starts a blank one.</li>
@@ -203,12 +209,11 @@ FULL.article = id => {
   if (!a) return fullScreen("Document not found", "Knowledge Center", `<div class="empty">This document was removed or isn't published.</div>`);
   const files = a.attachments || [], written = kcText(a.body) || /<img/.test(a.body || ""), pdf = !written && files.find(f => /\.pdf$/i.test(f.name));
   kcShowFiles([...(a.images || []), ...(pdf ? [pdf] : [])]);
-  return fullScreen(esc(a.title), `Knowledge Center · ${esc(kcPathText(a.menuId))}`, `<div class="kc-read">
+  return fullScreen(esc(a.title), `Knowledge Center · ${esc(kcPathText(a.menuId))}${a.status === "Draft" ? " · Draft" : ""}`, `<div class="kc-read">
     <div class="card"><div class="card-body">${a.summary ? `<p class="kc-summary">${esc(a.summary)}</p>` : ""}
       ${written ? `<div class="kc-body">${kcClean(a.body, true)}</div>` : pdf ? `<iframe class="kc-pdf" title="${esc(pdf.name)}" data-file="${esc(pdf.id)}" ${KC_URLS.get(pdf.id) ? `src="${esc(KC_URLS.get(pdf.id).url)}"` : ""}></iframe>`
         : `<div class="empty">${files.length ? "Open the attached file to read this document." : "Nothing written yet."}</div>`}</div></div>
-    <div>${card("Details", `<div class="info-grid" style="grid-template-columns:1fr">${info("Menu", esc(kcPathText(a.menuId)))}${info("Status", esc(a.status))}${info("Owner", esc(REL.userName(a.ownerId)))}${info("Last updated", `${fmtDate(a.updatedAt)}${a.updatedByName ? " by " + esc(a.updatedByName) : ""}`)}</div>
-      ${files.length ? `<div class="section-title">Attached files</div>${files.map(f => `<div class="feed-item"><span class="link" onclick="kcOpenFile('${esc(a.id)}','${esc(f.id)}')">${esc(f.name)}</span></div>`).join("")}` : ""}`)}</div></div>`,
+    ${files.length ? `<div class="kc-files">Attached files: ${files.map(f => `<span class="link" onclick="kcOpenFile('${esc(a.id)}','${esc(f.id)}')">${esc(f.name)}</span>`).join(", ")}</div>` : ""}</div>`,
     (kcCanDelete() ? `<button class="btn" style="color:var(--bad)" onclick="kcDelete('${esc(a.id)}')">Delete</button>` : "") + (kcCanEdit() ? `<button class="btn gold" onclick="kcEdit('${esc(a.id)}')">Edit</button>` : ""));
 };
 async function kcOpenFile(articleId, fileId) {
@@ -260,10 +265,11 @@ function kcEdit(id, up) {
       </div>
       ${formFields([{ k: "summary", label: "Short summary (optional)", value: a.summary }])}
       <div class="form-row"><label id="kc-body-label">Steps and details</label>
-        <div class="kc-tools" onmousedown="event.preventDefault()">
+        <div class="kc-tools" onmousedown="if(!event.target.closest('input,label'))event.preventDefault()">
           ${[["formatBlock", "Heading", "h2"], ["formatBlock", "Subheading", "h3"], ["formatBlock", "Text", "p"], ["bold", "<b>B</b>"], ["italic", "<i>I</i>"], ["insertOrderedList", "1. Steps"], ["insertUnorderedList", "• Bullets"]].map(([c, l, v]) => `<button type="button" title="${c === "bold" ? "Bold" : c === "italic" ? "Italic" : ""}" onclick="kcFormat('${c}','${v || ""}')">${l}</button>`).join("")}<button type="button" onclick="kcLink()">Link</button>
           <span class="kc-sep"></span>${Object.entries(KC_CALLOUTS).map(([k, l]) => `<button type="button" title="Put the selected paragraph in a ${l} box. Click again to remove it." onclick="kcCallout('${k}')"><i class="kc-ci" data-ci="${k}"></i>${l}</button>`).join("")}
-          <span class="kc-sep"></span><button type="button" title="Insert image" aria-label="Insert image" onclick="kcPickImage()"><i class="kc-ci" data-ci="image"></i></button></div>
+          <span class="kc-sep"></span><button type="button" title="Insert image" aria-label="Insert image" onclick="kcPickImage()"><i class="kc-ci" data-ci="image"></i></button><button type="button" title="Insert table" onclick="kcAskTable()"><i class="kc-ci" data-ci="table"></i>Table</button>
+          <div id="kc-bar" class="kc-bar" data-kind="" hidden></div></div>
         <input id="kc-image" type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple aria-label="Insert image" style="display:none" onchange="const f=[...this.files];this.value='';kcAddImages(f,KC_AT)">
         <div class="kc-body kc-write" id="kc-write" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="kc-body-label" onpaste="kcPaste(event)" onkeydown="kcEnter(event)" ondragover="event.preventDefault()" ondrop="kcDrop(event)">${kcClean(a.body, true) || "<p><br></p>"}</div>
         <div class="hint" style="margin-top:5px">For a Note, Warning or Example box, select a paragraph and click the button. Pictures are sized for you; you can also paste a screenshot.</div></div>
@@ -273,7 +279,7 @@ function kcEdit(id, up) {
   el.addEventListener("keydown", e => { if (e.key === "Escape") { e.stopPropagation(); kcCloseEditor(); } });
   document.body.appendChild(el);
   document.execCommand("defaultParagraphSeparator", false, "p");
-  kcTail(); kcFillMenus(kcMenu(a.menuId) ? a.menuId : ""); kcDrawFiles(); kcShowFiles(KC_ED.images);
+  kcTail(); kcEditorReady(); kcFillMenus(kcMenu(a.menuId) ? a.menuId : ""); kcDrawFiles(); kcShowFiles(KC_ED.images);
   KC_ED.orig = up ? null : kcSnapshot();   // an upload counts as unsaved from the start
   const t = el.querySelector("[name=title]"); t.focus(); t.select();
 }
@@ -296,7 +302,9 @@ function kcCloseEditor(force) {
   if (!force && kcSnapshot() !== KC_ED.orig && !confirm("Close without saving your changes?")) return;
   document.getElementById("kc-editor").remove(); KC_ED = null;
 }
-function kcFormat(cmd, val) { document.getElementById("kc-write").focus(); document.execCommand(cmd, false, val || null); }
+function kcFormat(cmd, val) { document.getElementById("kc-write").focus(); document.execCommand(cmd, false, val || null);
+  if (/List$/.test(cmd)) kcWrapLoose();
+}
 function kcLink() {
   const sel = getSelection(), box = document.getElementById("kc-write");
   if (!sel.rangeCount || sel.isCollapsed || !box.contains(sel.anchorNode)) return toast("Select the words to link first");
@@ -338,8 +346,8 @@ function kcCallout(kind) {
   try { getSelection().setBaseAndExtent(a, ao, b, bo); } catch { /* the text moved; the cursor stays where the browser puts it */ }
   box.focus();
 }
-/* Always leaves a line to type on after a box at the end. */
-function kcTail() { const box = document.getElementById("kc-write"); if (box.lastElementChild?.dataset.callout) box.insertAdjacentHTML("beforeend", "<p><br></p>"); }
+/* Always leaves a line to type on after a box or table at the end. */
+function kcTail() { const box = document.getElementById("kc-write"); if (box.lastElementChild?.matches("[data-callout],table")) box.insertAdjacentHTML("beforeend", "<p><br></p>"); }
 /* Enter on an empty line at the end of a box leaves the box. */
 function kcEnter(e) {
   if (e.key !== "Enter" || e.shiftKey) return;
