@@ -102,17 +102,23 @@ async function kcDeleteMenu(id) {
 }
 const kcOpen = new Set();   // menus expanded in the sidebar
 function kcOpenTo(id) { const seen = new Set(); for (let m = kcMenu(kcMenu(id)?.parentId); m && !seen.has(m.id); m = kcMenu(m.parentId)) { seen.add(m.id); kcOpen.add(m.id); } }
-function kcPick(id) { if (!leaveEditor()) return; if (id !== "none") kcOpen.add(id); navTo("knowledge", { menu: id }); }
+/* Clicking a menu shows everything under it; clicking it again folds it away. */
+function kcPick(id) {
+  if (!leaveEditor()) return;
+  if (kcOpen.has(id) && state.page === "knowledge" && F("knowledge").menu === id && !F("knowledge").q && !state.full) return kcToggle(id);
+  kcOpen.add(id); navTo("knowledge", { menu: id });
+}
+function kcOpenDoc(id) { if (!leaveEditor()) return; state.f.knowledge = {}; openFull("article", id); }   // from the sidebar
 function kcToggle(id) { kcOpen.has(id) ? kcOpen.delete(id) : kcOpen.add(id); render(); }
 /* Opening a document from a search also shows where it sits in the sidebar. */
 function kcShowInMenu(id) {
   const a = DB.get("knowledge", id); if (!a) return;
-  const m = kcMenu(a.menuId); if (m) { kcOpenTo(m.id); kcOpen.add(m.id); }
+  const m = kcMenu(a.menuId); if (m) kcOpenTo(m.id); kcOpen.add(m ? m.id : "none");
   state.page = "knowledge"; state.navOpen = { ...state.navOpen, knowledge: true };
   if (!F("knowledge").q) state.f.knowledge = { menu: m ? m.id : "none" };   // keep search results to come back to
 }
 
-/* ---------------- Sidebar: Knowledge Center with its menus beneath ---------------- */
+/* ---------------- Sidebar: Knowledge Center with its menus, submenus and documents beneath ---------------- */
 const kcNavOpen = () => state.navOpen?.knowledge ?? state.page === "knowledge";
 function kcNavClick() {
   const home = state.page === "knowledge" && !F("knowledge").menu && !F("knowledge").q && !state.full && !KC_ED;
@@ -123,14 +129,16 @@ function kcNavClick() {
 function kcNav(n) {
   const here = state.page === "knowledge", open = kcNavOpen(), f = F("knowledge");
   const article = here && state.full?.kind === "article" ? DB.get("knowledge", state.full.id) : null;
-  const sel = !here ? null : article ? (kcMenu(article.menuId) ? article.menuId : "none") : f.q ? null : f.menu || null;
+  const sel = !here ? null : article ? article.id : f.q ? null : f.menu || null;
   const row = (id, name, depth, subs) => `<div class="kc-node ${sel === id ? "on" : ""}" style="padding-left:${24 + Math.min(depth, 6) * 13}px">
     ${subs ? `<button class="kc-caret" aria-label="${kcOpen.has(id) ? "Collapse" : "Expand"} ${esc(name)}" aria-expanded="${kcOpen.has(id)}" onclick="kcToggle('${esc(id)}')"><span class="${kcOpen.has(id) ? "open" : ""}">${icon("chevR")}</span></button>` : `<span class="kc-caret"></span>`}
     <button class="kc-name" onclick="kcPick('${esc(id)}')">${esc(name)}</button></div>`;
-  const walk = (id, depth) => kcSubs(id).map(m => row(m.id, m.name, depth, kcSubs(m.id).length) + (kcOpen.has(m.id) ? walk(m.id, depth + 1) : "")).join("");
+  const docs = new Map(); kcVisible().forEach(a => { const k = kcMenu(a.menuId) ? a.menuId : "none"; docs.set(k, [...(docs.get(k) || []), a]); });
+  const leaves = (id, depth) => (docs.get(id) || []).sort((a, b) => kcByName({ name: a.title }, { name: b.title })).map(a => `<div class="kc-node doc ${sel === a.id ? "on" : ""}" style="padding-left:${24 + Math.min(depth, 6) * 13}px">
+    <span class="kc-caret"></span><button class="kc-name" onclick="kcOpenDoc('${esc(a.id)}')">${esc(a.title)}${a.status === "Draft" ? " (draft)" : ""}</button></div>`).join("");
+  const walk = (id, depth) => kcSubs(id).map(m => row(m.id, m.name, depth, kcSubs(m.id).length || docs.has(m.id)) + (kcOpen.has(m.id) ? walk(m.id, depth + 1) + leaves(m.id, depth + 1) : "")).join("");
   return `<button class="nav-btn ${here && !sel ? "active" : ""}" onclick="kcNavClick()" title="${esc(n.label)}" aria-expanded="${open}">${icon(n.icon)}<span class="nav-label">${esc(n.label)}</span><span class="nav-caret ${open ? "open" : ""}">${icon("chevR", "ico sm")}</span></button>
-    ${open && state.sidebarOpen ? `<div class="kc-tree">${walk(null, 0)}${kcVisible().some(a => !kcMenu(a.menuId)) ? row("none", "Not in a menu", 0) : ""}
-      ${kcCanEdit() ? `<div class="kc-node add" style="padding-left:24px"><span class="kc-caret"></span><button class="kc-name" onclick="kcEditMenu(null,'')">+ Add menu</button></div>` : ""}</div>` : ""}`;
+    ${open && state.sidebarOpen ? `<div class="kc-tree">${walk(null, 0)}${docs.has("none") ? row("none", "Not in a menu", 0, true) + (kcOpen.has("none") ? leaves("none", 1) : "") : ""}</div>` : ""}`;
 }
 
 /* ---------------- Finding documents ---------------- */
@@ -164,14 +172,14 @@ function kcSearch(q) { state.f.knowledge = { ...F("knowledge"), q }; document.ge
 /* Home screen text */
 function kcIntro() {
   return `<div class="grid-2 kc-help" ${kcCanEdit() ? "" : `style="grid-template-columns:1fr"`}>${card("How to use the Knowledge Center", `<ol>
-      <li><b>Browse:</b> click Knowledge Center in the sidebar, then pick a menu. Use the arrow beside a menu to see its submenus.</li>
+      <li><b>Browse:</b> click Knowledge Center in the sidebar, then a menu. Its submenus and documents open below it.</li>
       <li><b>Search:</b> type any word above. The search looks at titles and the full text of every document.</li>
       <li><b>Read:</b> click a document to open it. The original Word or PDF file, if there is one, is under Attached files.</li></ol>`)}
     ${kcCanEdit() ? card("Adding documents", `<ol>
       <li><b>Upload Word or PDF</b> opens an existing document in the edit screen. Word files come in best.</li>
       <li><b>+ New Document</b> starts a blank one.</li>
       <li>Enter the title, choose the menu it belongs in, check the text and save. Save it as a draft if it isn't ready for the team.</li>
-      <li><b>+ Add menu</b> in the sidebar adds a menu. Open a menu to add a submenu or to rename or move it.</li></ol>`) : ""}</div>`;
+      <li>Need a new menu or submenu? Click <b>+ New menu</b> in the edit screen. To rename or move one, open it from the sidebar.</li></ol>`) : ""}</div>`;
 }
 PAGES.knowledge = () => {
   const f = F("knowledge"), home = !f.menu || (f.menu !== "none" && !kcMenu(f.menu));
