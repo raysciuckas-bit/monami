@@ -179,7 +179,9 @@ const DB = {
     for (const t in b) await this.backend.putMany(t, [...b[t].values()], this.progress && ((n, of) => this.progress(TABLES[t], n, of)));
   },
   cancelBatch() { this._batch = null; },
-  remove(t, id) { this.data[t] = this.data[t].filter(r => r.id !== id); this._idx[t].delete(id); return this.backend.del(t, id); },
+  remove(t, id) { if (!AUTH.canDelete()) { toast("Only admins can delete data"); return Promise.resolve(); }
+    return this._remove(t, id); },
+  _remove(t, id) { this.data[t] = this.data[t].filter(r => r.id !== id); this._idx[t].delete(id); return this.backend.del(t, id); },
   _dedupe(t, rows) { rows.forEach(r => { if (!r.id) r.id = uid(t); if (t === "properties") normPropRow(r); }); return [...new Map(rows.map(r => [r.id, r])).values()]; },
   _prog(t) { return this.progress && ((n, of) => this.progress(TABLES[t], n, of)); },
   replaceAll(t, rows) { rows = this._dedupe(t, rows); if (this._batch) delete this._batch[t]; this.data[t] = rows; this.reindex(); return this.backend.replace(t, rows, this._prog(t)); },
@@ -331,6 +333,28 @@ const AUTH = {
   },
   set(id) { localStorage.setItem("monami-user", id); },
   isAdmin() { return (this.current.role || "") === "Admin"; },
+  /* Section access: "none", "view" or "edit". Admins have Edit everywhere and are the only ones who can delete.
+     Dashboard is open to every user; Data Uploads is Admin only. */
+  access(section) {
+    if (this.isAdmin()) return "edit";
+    if (section === "dashboard") return "view";
+    if (!SECTIONS.some(s => s.key === section)) return "none";
+    const a = (this.current.access || {})[section];
+    return ACCESS_LEVELS.includes(a) ? (a === "edit" && section === "users" ? "view" : a) : "none";
+  },
+  can(section) { return this.access(section) !== "none"; },
+  canEdit(section) { return this.access(section) === "edit"; },
+  canDelete() { return this.isAdmin(); },
   signOut() { return DB.backend.client.auth.signOut(); },
 };
 const ROLES = ["Admin", "Asset Manager", "Property Manager", "Leasing Rep", "Accounting", "Viewer"];
+/* Sections an admin sets None / View / Edit on for each user. Mon Ami Users editing stays Admin only,
+   so a user can't change their own access. */
+const ACCESS_LEVELS = ["none", "view", "edit"];
+const SECTIONS = [
+  { key: "leasing", label: "Leasing & Sales" }, { key: "collections", label: "Collections" },
+  { key: "funds", label: "Funds" }, { key: "entities", label: "Entities" }, { key: "properties", label: "Properties" }, { key: "tenants", label: "Tenants" },
+  { key: "knowledge", label: "Knowledge Center" }, { key: "users", label: "Mon Ami Users", noEdit: true },
+];
+/* Which section a preview / full view belongs to. */
+const KIND_SECTION = { fund: "funds", entity: "entities", property: "properties", tenant: "tenants", space: "leasing", user: "users" };
