@@ -150,7 +150,7 @@ function readForm(el) {
 const MODAL_HANDLERS = {};
 function openForm(title, fields, onSave, opts = {}) {
   MODAL_HANDLERS.save = onSave;
-  setState({ modal: { title, html: `<div class="${opts.cols === 3 ? "form-3" : opts.cols === 1 ? "" : "form-2"}">${formFields(fields)}</div>`, saveLabel: opts.saveLabel || "Save" } });
+  setState({ modal: { title, html: `<div class="${opts.cols === 3 ? "form-3" : opts.cols === 1 ? "" : "form-2"}">${formFields(fields)}</div>`, saveLabel: opts.saveLabel || "Save", footLeft: opts.footLeft || "" } });
 }
 async function submitModal() {
   const el = document.getElementById("modal-form"); const vals = readForm(el);
@@ -160,7 +160,7 @@ function renderModal(m) {
   return `<div class="overlay" style="z-index:200" onclick="if(event.target===this)setState({modal:null})"><div class="popup modal-sm" style="width:${m.width || 560}px">
     <div class="popup-header"><h2>${esc(m.title)}</h2><button class="x-btn" onclick="setState({modal:null})">×</button></div>
     <div class="popup-body" id="modal-form">${m.html}</div>
-    <div class="popup-foot"><button class="btn" onclick="setState({modal:null})">Cancel</button>${m.saveLabel ? `<button class="btn gold" onclick="submitModal()">${esc(m.saveLabel)}</button>` : ""}</div></div></div>`;
+    <div class="popup-foot">${m.footLeft ? `<div style="margin-right:auto">${m.footLeft}</div>` : ""}<button class="btn" onclick="setState({modal:null})">Cancel</button>${m.saveLabel ? `<button class="btn gold" onclick="submitModal()">${esc(m.saveLabel)}</button>` : ""}</div></div></div>`;
 }
 const userOptions = (role, blank = "— Unassigned —") => [["", blank], ...DB.all("users").filter(u => !role || u.role === role || u.role === "Admin").map(u => [u.id, u.name])];
 const fundOptions = () => DB.all("funds").map(f => [f.id, f.name]).sort((a, b) => a[1].localeCompare(b[1]));
@@ -224,17 +224,49 @@ function globalSearchResults(q) {
 function authScreen() {
   if (!SHARED) return null;
   const wrap = inner => `<div class="auth-wrap"><div class="auth-card"><div class="auth-logo"><img src="assets/logo.png" alt="Mon Ami Real Estate"></div><div class="auth-body">${inner}</div></div></div>`;
-  if (!DB.backend.session) return wrap(state.otpSent
-    ? `<h3 style="margin-bottom:8px">Check your email</h3><p class="hint">We sent a sign-in link to <b>${esc(state.otpSent)}</b>. Open it on this device to continue.</p><button class="btn" style="margin-top:14px" onclick="setState({otpSent:null})">Use a different email</button>`
-    : `<h3>Sign in to Mon Ami ERP</h3><p class="hint" style="text-align:center;margin-bottom:18px">We'll email you a secure sign-in link.</p><div class="form-row"><label>Work email</label><input id="login-email" type="email" placeholder="you@monamire.com" onkeydown="if(event.key==='Enter')sendLogin()"></div><button class="btn gold" style="width:100%" onclick="sendLogin()">Email me a sign-in link</button>`);
+  if (!DB.backend.session) {
+    if (state.otpSent) return wrap(`<h3 style="margin-bottom:8px">Check your email</h3><p class="hint">We sent ${state.otpSent.reset ? "a password reset link" : "a sign-in link"} to <b>${esc(state.otpSent.email)}</b>. Open it on this device to continue.</p><button class="btn" style="margin-top:14px" onclick="setState({otpSent:null})">Back to sign in</button>`);
+    const em = `<div class="form-row"><label>Work email</label><input id="login-email" type="email" placeholder="you@monamire.com" value="${esc(state.loginEmail || "")}" oninput="state.loginEmail=this.value" onkeydown="if(event.key==='Enter')${state.loginMode === "link" ? "sendLogin()" : "document.getElementById('login-pw').focus()"}"></div>`;
+    if (state.loginMode === "link") return wrap(`<h3>Sign in to Mon Ami ERP</h3><p class="hint" style="text-align:center;margin-bottom:18px">We'll email you a secure sign-in link.</p>${em}<button class="btn gold" onclick="sendLogin()">Email me a sign-in link</button><p class="hint auth-alt"><span class="link" onclick="setState({loginMode:null})">Sign in with a password instead</span></p>`);
+    return wrap(`<h3>Sign in to Mon Ami ERP</h3><p class="hint" style="text-align:center;margin-bottom:18px">Use your work email and password.</p>${em}
+      <div class="form-row"><label>Password</label><input id="login-pw" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')passwordLogin()"></div>
+      <button class="btn gold" onclick="passwordLogin()">Sign in</button>
+      <p class="hint auth-alt"><span class="link" onclick="sendReset()">Forgot password?</span> · <span class="link" onclick="setState({loginMode:'link'})">Email me a sign-in link</span></p>
+      <p class="hint auth-alt">New to Mon Ami ERP? Open the email an admin sent you, or use "Email me a sign-in link" and choose a password after you sign in.</p>`);
+  }
+  if (AUTH.needsPassword) return wrap(`<h3 style="margin-bottom:8px">${sessionStorage.getItem("monami-recovery") === "1" ? "Choose a new password" : "Create your password"}</h3><p class="hint" style="margin-bottom:12px">Signed in as <b>${esc(AUTH.email)}</b>. You'll use this password to sign in next time.</p>
+    <div class="form-row"><label>New password (at least 8 characters)</label><input id="pw1" type="password" autocomplete="new-password"></div>
+    <div class="form-row"><label>Confirm password</label><input id="pw2" type="password" autocomplete="new-password" onkeydown="if(event.key==='Enter')savePassword()"></div>
+    <button class="btn gold" onclick="savePassword()">Save password</button><p class="hint auth-alt"><span class="link" onclick="AUTH.signOut()">Sign out</span></p>`);
   if (!DB.all("users").length) return wrap(`<h3 style="margin-bottom:8px">Set up the first admin</h3><p class="hint" style="margin-bottom:12px">No Mon Ami users exist yet. You'll be the first admin as <b>${esc(AUTH.email)}</b>.</p><div class="form-row"><label>Your name</label><input id="boot-name"></div><button class="btn gold" style="width:100%" onclick="bootstrapAdmin()">Continue</button>`);
   if (!AUTH.current.id) return wrap(`<h3 style="margin-bottom:8px">Access pending</h3><p class="hint"><b>${esc(AUTH.email)}</b> isn't on the Mon Ami Users list yet. Ask an admin to add this email, then reload.</p><button class="btn" style="margin-top:14px" onclick="AUTH.signOut()">Sign out</button>`);
   return null;
 }
+const loginEmail = () => { const email = document.getElementById("login-email").value.trim(); if (!/.+@.+\..+/.test(email)) { toast("Enter your email address"); return null; } return email; };
+const appUrl = () => location.origin + location.pathname;
 async function sendLogin() {
-  const email = document.getElementById("login-email").value.trim(); if (!/.+@.+\..+/.test(email)) return toast("Enter your email address");
-  const { error } = await DB.backend.client.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname } });
-  if (error) return toast(error.message); setState({ otpSent: email });
+  const email = loginEmail(); if (!email) return;
+  const { error } = await DB.backend.client.auth.signInWithOtp({ email, options: { emailRedirectTo: appUrl() } });
+  if (error) return toast(error.message); setState({ otpSent: { email } });
+}
+async function passwordLogin() {
+  const email = loginEmail(); if (!email) return; const password = document.getElementById("login-pw").value;
+  if (!password) return toast("Enter your password");
+  const { error } = await DB.backend.client.auth.signInWithPassword({ email, password });
+  if (error) toast(/invalid/i.test(error.message) ? "Wrong email or password. New here, or never set a password? Use \"Email me a sign-in link\"." : error.message);
+}
+async function sendReset() {
+  const email = loginEmail(); if (!email) return;
+  const { error } = await DB.backend.client.auth.resetPasswordForEmail(email, { redirectTo: appUrl() });
+  if (error) return toast(error.message); setState({ otpSent: { email, reset: true } });
+}
+async function savePassword() {
+  const a = document.getElementById("pw1").value, b = document.getElementById("pw2").value;
+  if (a.length < 8) return toast("Use at least 8 characters"); if (a !== b) return toast("The two passwords don't match");
+  const { data, error } = await DB.backend.client.auth.updateUser({ password: a, data: { password_set: true } });
+  if (error) return toast(error.message);
+  if (data?.user) DB.backend.session = { ...DB.backend.session, user: data.user };
+  sessionStorage.removeItem("monami-recovery"); toast("Password saved"); render();
 }
 async function bootstrapAdmin() {
   const name = document.getElementById("boot-name").value.trim(); if (!name) return toast("Enter your name");

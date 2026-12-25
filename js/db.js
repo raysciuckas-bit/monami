@@ -55,8 +55,13 @@ const SupabaseBackend = {
   async open() {
     const c = window.MONAMI_CONFIG;
     this.client = window.supabase.createClient(c.supabaseUrl, c.supabaseAnonKey);
+    // A "reset password" email link lands here with type=recovery: ask for a new password after it signs in.
+    if (/type=recovery/.test(location.hash)) sessionStorage.setItem("monami-recovery", "1");
     this.session = (await this.client.auth.getSession()).data.session;
-    this.client.auth.onAuthStateChange((ev, session) => { const had = !!this.session; this.session = session; if (!!session !== had) location.reload(); });
+    this.client.auth.onAuthStateChange((ev, session) => {
+      if (ev === "PASSWORD_RECOVERY") sessionStorage.setItem("monami-recovery", "1");
+      const had = !!this.session; this.session = session; if (!!session !== had) location.reload();
+    });
   },
   async loadAll() {
     const out = Object.fromEntries(Object.keys(TABLES).map(t => [t, []]));
@@ -347,7 +352,9 @@ const AUTH = {
   can(section) { return this.access(section) !== "none"; },
   canEdit(section) { return this.access(section) === "edit"; },
   canDelete() { return this.isAdmin(); },
-  signOut() { return DB.backend.client.auth.signOut(); },
+  signOut() { sessionStorage.removeItem("monami-recovery"); return DB.backend.client.auth.signOut(); },
+  /* Signed in by an emailed link but no password chosen yet (new user), or came from a reset-password email. */
+  get needsPassword() { return SHARED && !!DB.backend.session && (sessionStorage.getItem("monami-recovery") === "1" || !DB.backend.session.user?.user_metadata?.password_set); },
 };
 const ROLES = ["Admin", "Asset Manager", "Property Manager", "Leasing Rep", "Accounting", "Viewer"];
 /* Sections an admin sets None / View / Edit on for each user. Mon Ami Users editing stays Admin only,
