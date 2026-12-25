@@ -122,14 +122,26 @@ function formFields(fields) {
     if (f.type === "select") input = `<select name="${f.k}">${(f.options || []).map(o => { const [ov, ol] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(ov)}" ${String(ov) === String(v) ? "selected" : ""}>${esc(ol)}</option>`; }).join("")}</select>`;
     else if (f.type === "textarea") input = `<textarea name="${f.k}">${esc(v)}</textarea>`;
     else if (f.type === "checkbox") input = `<input type="checkbox" name="${f.k}" ${v ? "checked" : ""} style="width:auto">`;
+    else if (f.type === "access") input = accessGrid(f.k, f.value || {});
     else if (f.type === "file") input = `<input type="file" name="${f.k}" ${f.multiple ? "multiple" : ""}>`;
     else input = `<input name="${f.k}" type="${f.type || "text"}" value="${esc(v)}" ${f.step ? `step="${f.step}"` : ""}>`;
     return `<div class="form-row" ${f.span ? `style="grid-column:span ${f.span}"` : ""}><label>${esc(f.label)}</label>${input}</div>`;
   }).join("");
 }
+/* None / View / Edit for each section. Reads back as name = { section: level }. */
+function accessGrid(k, v) {
+  const lbl = { none: "None", view: "View", edit: "Edit" };
+  return `<div class="access-grid">${SECTIONS.map(sec => `<div class="access-row"><span>${esc(sec.label)}</span><div class="seg">${ACCESS_LEVELS.map(l => {
+    const off = l === "edit" && sec.noEdit;
+    return `<label class="${off ? "off" : ""}" title="${off ? "Only admins can edit users" : ""}"><input type="radio" name="${k}.${sec.key}" value="${l}" ${(v[sec.key] || "none") === l ? "checked" : ""} ${off ? "disabled" : ""}><span>${lbl[l]}</span></label>`;
+  }).join("")}</div></div>`).join("")}</div>`;
+}
 function readForm(el) {
   const o = {};
-  el.querySelectorAll("[name]").forEach(i => { o[i.name] = i.type === "checkbox" ? i.checked : i.type === "number" ? (i.value === "" ? null : +i.value) : i.type === "file" ? i.files : i.value.trim(); });
+  el.querySelectorAll("[name]").forEach(i => {
+    if (i.type === "radio") { if (!i.checked) return; const [k, sub] = i.name.split("."); if (sub) { (o[k] = o[k] || {})[sub] = i.value; } else o[k] = i.value; return; }
+    o[i.name] = i.type === "checkbox" ? i.checked : i.type === "number" ? (i.value === "" ? null : +i.value) : i.type === "file" ? i.files : i.value.trim();
+  });
   return o;
 }
 /* Generic modal form. onSave(values) returns false to keep it open. */
@@ -167,7 +179,7 @@ const NAV_MAIN = [
 ];
 const NAV_ADMIN = [
   { key: "uploads", label: "Data Uploads", icon: "uploads", admin: 1, sub: "Load CSV and Excel files" },
-  { key: "users", label: "Mon Ami Users", icon: "users", sub: "Team members and roles" },
+  { key: "users", label: "Mon Ami Users", icon: "users", sub: "Team members, roles and access" },
 ];
 const NAV = [...NAV_MAIN.flatMap(n => n.children ? n.children : [n]), ...NAV_ADMIN];
 function toggleNavGroup(key) { const o = { ...(state.navOpen || {}) }; o[key] = !navGroupOpen(key); setState({ navOpen: o }); }
@@ -177,15 +189,21 @@ function navButton(n, child) {
 }
 function navHtml() {
   const main = NAV_MAIN.map(n => {
-    if (!n.children) return navButton(n);
-    const open = navGroupOpen(n.key), hasActive = n.children.some(c => c.key === state.page);
+    if (!n.children) return AUTH.can(n.key) ? navButton(n) : "";
+    const kids = n.children.filter(c => AUTH.can(c.key)); if (!kids.length) return "";
+    const open = navGroupOpen(n.key), hasActive = kids.some(c => c.key === state.page);
     return `<button class="nav-btn parent ${hasActive ? "has-active" : ""}" onclick="toggleNavGroup('${n.key}')" title="${esc(n.label)}">${icon(n.icon)}<span class="nav-label">${esc(n.label)}</span><span class="nav-caret ${open ? "open" : ""}">${icon("chevR", "ico sm")}</span></button>
-      ${open || !state.sidebarOpen ? `<div class="nav-children">${n.children.map(c => navButton(c, true)).join("")}</div>` : ""}`;
+      ${open || !state.sidebarOpen ? `<div class="nav-children">${kids.map(c => navButton(c, true)).join("")}</div>` : ""}`;
   }).join("");
-  const admin = NAV_ADMIN.filter(n => !n.admin || AUTH.isAdmin());
+  const admin = NAV_ADMIN.filter(n => AUTH.can(n.key));
   return `<nav>${main}</nav><div class="nav-bottom"><div class="nav-group">Admin</div>${admin.map(n => navButton(n)).join("")}</div>`;
 }
 const PAGES = {}, PREVIEW = {}, FULL = {};
+/* Access gates: sections set to None are hidden and blocked, previews included. */
+const kindAllowed = kind => !KIND_SECTION[kind] || AUTH.can(KIND_SECTION[kind]);
+const sectionLabel = key => SECTIONS.find(s => s.key === key)?.label || NAV.find(n => n.key === key)?.label || key;
+const noAccessText = kind => `<div class="empty">You don't have access to ${esc(sectionLabel(KIND_SECTION[kind] || kind))}. Ask an admin if you need it.</div>`;
+const noAccess = label => card(label, `<div class="empty">You don't have access to ${esc(label)}. Ask an admin if you need it.</div>`);
 
 function globalSearchResults(q) {
   q = norm(q); if (q.length < 2) return [];
@@ -196,7 +214,7 @@ function globalSearchResults(q) {
     ...DB.all("properties").filter(p => hit(p.name) || hit(p.code) || hit(p.address) || hit(p.city)).map(p => ({ kind: "property", id: p.id, label: p.name, sub: "Property · " + (p.code || "") })),
     ...DB.all("tenants").filter(t => hit(t.name) || hit(t.code)).map(t => ({ kind: "tenant", id: t.id, label: t.name, sub: "Tenant · " + (t.code || "") })),
     ...(typeof kcVisible === "function" ? kcVisible() : []).filter(a => hit(a.title) || hit(a.summary)).map(a => ({ kind: "article", id: a.id, label: a.title, sub: a.type + " · " + kcPathText(a.menuId) })),
-  ].slice(0, 12);
+  ].filter(r => AUTH.can(KIND_SECTION[r.kind])).slice(0, 12);
 }
 
 /* Sign-in screens (shared mode only) */
@@ -255,10 +273,10 @@ function render() {
           </div>
         </div>
       </div>
-      <div class="main-content">${(PAGES[s.page] || PAGES.dashboard)()}</div>
+      <div class="main-content">${AUTH.can(cur.key) ? (PAGES[s.page] || PAGES.dashboard)() : noAccess(cur.label)}</div>
     </div>
-    ${s.preview && PREVIEW[s.preview.kind] ? `<div class="overlay" onclick="if(event.target===this)setState({preview:null})">${PREVIEW[s.preview.kind](s.preview.id)}</div>` : ""}
-    ${s.full && FULL[s.full.kind] ? `<div class="fullscreen">${FULL[s.full.kind](s.full.id)}</div>` : ""}
+    ${s.preview && PREVIEW[s.preview.kind] ? `<div class="overlay" onclick="if(event.target===this)setState({preview:null})">${kindAllowed(s.preview.kind) ? PREVIEW[s.preview.kind](s.preview.id) : popup("No access", "", noAccessText(s.preview.kind))}</div>` : ""}
+    ${s.full && FULL[s.full.kind] ? `<div class="fullscreen">${kindAllowed(s.full.kind) ? FULL[s.full.kind](s.full.id) : fullScreen("No access", "", noAccessText(s.full.kind))}</div>` : ""}
     ${s.modal ? renderModal(s.modal) : ""}`;
   if (focus === "gsearch") { const i = document.getElementById("gsearch"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
 }
