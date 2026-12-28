@@ -100,7 +100,7 @@ function arToggle(screen) { return `<label class="toggle"><input type="checkbox"
 /* Table: cols = [{h, r: row=>html, cls}] */
 function table(cols, rows, kind, idf = r => r.id, foot) {
   if (!rows.length) return `<div class="empty">No records yet. Admins can load data on the Data Uploads page.</div>`;
-  return `<div class="data-table"><table><thead><tr>${cols.map(c => `<th class="${c.cls || ""}">${esc(c.h)}</th>`).join("")}</tr></thead>
+  return `<div class="data-table"><table><thead><tr>${cols.map(c => `<th class="${c.cls || ""}">${c.hh ?? esc(c.h)}</th>`).join("")}</tr></thead>
   <tbody>${rows.map(r => `<tr ${kind ? rowAttrs(kind, idf(r)) : ""}>${cols.map(c => `<td class="${c.cls || ""}">${c.r(r)}</td>`).join("")}</tr>`).join("")}</tbody>
   ${foot ? `<tfoot><tr>${cols.map(c => `<td class="${c.cls || ""}" style="font-weight:800;border-top:2px solid var(--navy)">${foot[c.h] ?? ""}</td>`).join("")}</tr></tfoot>` : ""}</table></div>`;
 }
@@ -169,12 +169,12 @@ const fundOptions = () => DB.all("funds").map(f => [f.id, f.name]).sort((a, b) =
 /* Sidebar: top-level menus (Financials has sub menus), then the Admin section pinned at the bottom. */
 const NAV_MAIN = [
   { key: "dashboard", label: "Dashboard", icon: "dashboard", sub: "Portfolio at a glance" },
+  { key: "properties", label: "Properties", icon: "properties", sub: "Every property, unit and listing" },
   { key: "leasing", label: "Leasing & Sales", icon: "leasing", sub: "Lease and sale pipelines" },
   { key: "collections", label: "Collections", icon: "collections", sub: "AR and collections activity" },
   { key: "financials", label: "Financials", icon: "financials", children: [
     { key: "funds", label: "Funds", icon: "funds", sub: "Funds and everything they hold" },
     { key: "entities", label: "Entities", icon: "entities", sub: "LLCs and the properties they own" },
-    { key: "properties", label: "Properties", icon: "properties", sub: "Every property, unit and listing" },
     { key: "tenants", label: "Tenants", icon: "tenants", sub: "Leases, rent and expirations" },
   ] },
   { key: "knowledge", label: "Knowledge Center", icon: "book", sub: "Mon Ami processes and SOPs" },

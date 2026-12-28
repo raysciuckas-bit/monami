@@ -376,3 +376,4 @@ table { border-spacing:0; width:100%; }
 .form-row .kc-bar input { width:62px; padding:4px 6px; } .form-row .kc-bar input[type=checkbox] { width:auto; }
 .kc-write td, .kc-write th { min-width:40px; height:36px; }
 .kc-write.col-edge, .kc-write.col-edge * { cursor:col-resize; }
+.data-table td.sel, .data-table th.sel { width:28px; padding-right:0; }
