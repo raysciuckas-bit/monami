@@ -166,16 +166,18 @@ const userOptions = (role, blank = "— Unassigned —") => [["", blank], ...DB.
 const fundOptions = () => DB.all("funds").map(f => [f.id, f.name]).sort((a, b) => a[1].localeCompare(b[1]));
 
 /* ---------------- Navigation & shell ---------------- */
-/* Sidebar: top-level menus (Financials has sub menus), then the Admin section pinned at the bottom. */
+/* Sidebar: top-level menus (Leasing and Financials have sub menus), then the Admin section pinned at the bottom. */
 const NAV_MAIN = [
   { key: "dashboard", label: "Dashboard", icon: "dashboard", sub: "Portfolio at a glance" },
   { key: "properties", label: "Properties", icon: "properties", sub: "Every property, unit and listing" },
-  { key: "leasing", label: "Leasing & Sales", icon: "leasing", sub: "Lease and sale pipelines" },
+  { key: "leasingGroup", label: "Leasing", icon: "leasing", children: [
+    { key: "leasing", label: "Leasing & Sales", icon: "leasing", sub: "Lease and sale pipelines" },
+    { key: "tenants", label: "Tenants", icon: "tenants", sub: "Leases, rent and expirations" },
+  ] },
   { key: "collections", label: "Collections", icon: "collections", sub: "AR and collections activity" },
   { key: "financials", label: "Financials", icon: "financials", children: [
     { key: "funds", label: "Funds", icon: "funds", sub: "Funds and everything they hold" },
     { key: "entities", label: "Entities", icon: "entities", sub: "LLCs and the properties they own" },
-    { key: "tenants", label: "Tenants", icon: "tenants", sub: "Leases, rent and expirations" },
   ] },
   { key: "knowledge", label: "Knowledge Center", icon: "book", sub: "Mon Ami processes and SOPs" },
 ];
