@@ -1167,8 +1167,8 @@ declare
    "funds": []
   },
   {
-   "key": "prop_forest_view_subdivision_land",
-   "code": null,
+   "key": "p0000087",
+   "code": "p0000087",
    "name": "Forest View Subdivision (Land)",
    "entity": "ent_mon_ami_properties_llc",
    "funds": []
@@ -1513,7 +1513,7 @@ declare
   }
  ]
 }$fm$::jsonb;
-  x jsonb; rid text; prev jsonb; links jsonb;
+  x jsonb; rid text; prev jsonb; links jsonb; ids text[];
   fmap jsonb := '{}'::jsonb; emap jsonb := '{}'::jsonb;
 begin
   -- 1. Funds
@@ -1560,9 +1560,9 @@ begin
   --    A name is used only for a property that has no P code in the list yet, and only
   --    to find a record that has no P code either.
   for x in select * from jsonb_array_elements(p->'properties') loop
-    rid := null;
     select coalesce(jsonb_agg(fmap->>k), '[]'::jsonb) into links from jsonb_array_elements_text(x->'funds') k;
     if x->>'code' is not null then
+      rid := null;
       select id into rid from public.records
         where table_name = 'properties'
           and (lower(id) = lower(x->>'code') or lower(trim(data->>'code')) = lower(x->>'code'))
@@ -1576,25 +1576,29 @@ begin
           order by (lower(data->>'masterListName') = lower(x->>'name')) is true desc
           limit 1;
       end if;
+      ids := array[coalesce(rid, x->>'key')];
     else
-      select id into rid from public.records
-        where table_name = 'properties' and coalesce(trim(data->>'code'), '') = ''
-          and (lower(data->>'masterListName') = lower(x->>'name') or lower(trim(data->>'name')) = lower(x->>'name'))
-        order by (lower(data->>'masterListName') = lower(x->>'name')) is true desc
-        limit 1;
+      -- No P code in the list yet: link every record with this name. Some addresses have two
+      -- Yardi codes in the Playbook (2630 S Throop, 301 S Front St); both get the same LLC,
+      -- whichever of this script and the Playbook import runs first.
+      select coalesce(array_agg(id), '{}') into ids from public.records
+        where table_name = 'properties'
+          and (lower(data->>'masterListName') = lower(x->>'name') or lower(trim(data->>'name')) = lower(x->>'name'));
+      if cardinality(ids) = 0 then ids := array[x->>'key']; end if;
     end if;
-    rid := coalesce(rid, x->>'key');
-    insert into public.records (table_name, id, data)
-      values ('properties', rid, jsonb_build_object('id', rid, 'code', coalesce(x->>'code', ''), 'name', x->>'name',
-              'address', x->>'name', 'status', 'Active', 'entityId', emap->>(x->>'entity'), 'fundIds', links,
-              'masterListName', x->>'name'))
-    on conflict (table_name, id) do update
-      set data = public.records.data
-                 || jsonb_build_object('id', rid, 'entityId', emap->>(x->>'entity'), 'fundIds', links,
-                                       'masterListName', x->>'name')
-                 || case when coalesce(public.records.data->>'code', '') = '' and x->>'code' is not null
-                         then jsonb_build_object('code', x->>'code') else '{}'::jsonb end,
-          updated_at = now();
+    foreach rid in array ids loop
+      insert into public.records (table_name, id, data)
+        values ('properties', rid, jsonb_build_object('id', rid, 'code', coalesce(x->>'code', ''), 'name', x->>'name',
+                'address', x->>'name', 'status', 'Active', 'entityId', emap->>(x->>'entity'), 'fundIds', links,
+                'masterListName', x->>'name'))
+      on conflict (table_name, id) do update
+        set data = public.records.data
+                   || jsonb_build_object('id', rid, 'entityId', emap->>(x->>'entity'), 'fundIds', links,
+                                         'masterListName', x->>'name')
+                   || case when coalesce(public.records.data->>'code', '') = '' and x->>'code' is not null
+                           then jsonb_build_object('code', x->>'code') else '{}'::jsonb end,
+            updated_at = now();
+    end loop;
   end loop;
 
   -- 4b. One record per P code. If an earlier run made a record by name (no P code) and
