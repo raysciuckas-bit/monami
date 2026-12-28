@@ -182,6 +182,8 @@ function detectFormat(sheets) {
   if (names.includes("trial balance") || firstCells.some(c => c.includes("trial balance"))) return "trialBalance";
   // Yardi financial package (Balance Sheet + Income Statement tabs) is saved the same way as a trial balance.
   if (names.includes("balance sheet") && names.includes("income statement")) return "trialBalance";
+  // One statement on its own (balance sheet, income statement or 12-month), recognized by its columns.
+  if (parseStatementSheets(sheets)) return "trialBalance";
   if (sheets.some(s => s.rows.slice(0, 5).some(r => r.some(c => /charged to code/i.test(c)) && r.some(c => /total owed/i.test(c))))) return "yardiAging";
   if (sheets.some(s => s.rows.slice(0, 5).some(r => r.some(c => /^property$/i.test(String(c).trim())) && r.some(c => /^total area$/i.test(String(c).trim())) && r.some(c => /^available spaces$/i.test(String(c).trim()))))) return "yardiPropertyList";
   return "generic";
@@ -309,7 +311,9 @@ async function commitFundMaster(parsed) {
 const MONTHS = { jan: "01", feb: "02", mar: "03", apr: "04", may: "05", jun: "06", jul: "07", aug: "08", sep: "09", oct: "10", nov: "11", dec: "12" };
 function parseTrialBalance(sheets) {
   const has = n => sheets.find(s => s.name.trim().toLowerCase() === n);
-  if (!has("trial balance") && has("balance sheet") && has("income statement")) return parseYardiStatements(has("balance sheet"), has("income statement"));
+  const st = has("trial balance") ? null : parseStatementSheets(sheets);
+  if (!has("trial balance") && has("balance sheet") && has("income statement")) return { ...parseYardiStatements(has("balance sheet"), has("income statement")), statements: st };
+  if (st) return { title: st.title, period: st.period, pcode: codeIn(st.title), entityName: null, propertyName: stripCode(st.title), lines: [], kind: "statements", statements: st };
   const sh = has("trial balance") || sheets[0];
   const head = sh.rows.slice(0, 10).map(r => r.map(clean.str).join(" "));
   const title = head[0];

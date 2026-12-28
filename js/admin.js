@@ -12,7 +12,7 @@ PAGES.uploads = () => {
         <div style="font-size:15px;font-weight:700;color:var(--navy)">Drop a file here</div>
         <div style="margin:6px 0 12px">or</div>
         <label class="btn gold" style="display:inline-block">Choose files<input type="file" multiple accept=".csv,.xlsx,.xls,.xlsm,.zip" style="display:none" onchange="handleUpload(this.files);this.value=''"></label>
-        <div class="hint" style="margin-top:12px">Recognized automatically: Fund Master List, Yardi commercial property list, Yardi Trial Balance (property or entity), Yardi AR aging.<br>Other files are matched to a database by their column headers.<br>For a month of trial balances, drop a .zip or select all the files at once.</div>
+        <div class="hint" style="margin-top:12px">Recognized automatically: Fund Master List, Yardi commercial property list, Yardi Trial Balance (property or entity), Yardi financial package or statement (Balance Sheet, Income Statement, Trailing 12), Yardi AR aging.<br>Other files are matched to a database by their column headers.<br>For a month of trial balances, drop a .zip or select all the files at once.</div>
       </div>
       ${UP ? `<div style="margin-top:18px">${uploadPanel()}</div>` : ""}`)}
   </div><div>
@@ -26,7 +26,7 @@ PAGES.uploads = () => {
       <li>Properties: codes, addresses, types, areas, managers, values, brokers</li>
       <li>Units, then Tenants (from the Yardi rent roll)</li>
       <li>Collections AR (Yardi aging)</li>
-      <li>Property and entity financials (Yardi trial balance, one file per property or entity per month)</li></ol>
+      <li>Property and entity financials (Yardi financial package or trial balance, one file per property or entity per month)</li></ol>
       <div class="hint">Uploads update matching records (by code or name) and add new ones, so you can re-upload a newer file at any time.</div>`)}
   </div></div>`;
 };
@@ -64,7 +64,7 @@ async function handleTrialBalanceBatch(files) {
   } catch (e) { UP = null; toast(e.message); console.error(e); }
   render();
 }
-const tbBatchIssue = it => it.problem || (!it.parsed.period ? "Period not found" : !it.parsed.lines.length ? "No GL accounts found" : !it.ownerId ? (it.target === "property" ? `Property ${it.parsed.pcode || ""} not in the app` : "Entity not found") : null);
+const tbBatchIssue = it => it.problem || (!it.parsed.period ? "Period not found" : !it.parsed.lines.length && !it.parsed.statements ? "No GL accounts found" : !it.ownerId ? (it.target === "property" ? `Property ${it.parsed.pcode || ""} not in the app` : "Entity not found") : null);
 function tbBatchPanel() {
   const its = UP.items, ok = its.filter(it => !tbBatchIssue(it)), periods = [...new Set(ok.map(it => it.parsed.period))];
   const dup = new Set(), seen = new Set(); ok.forEach(it => { const k = it.ownerId + "|" + it.parsed.period; if (seen.has(k)) dup.add(k); seen.add(k); });
@@ -79,20 +79,25 @@ function tbBatchPanel() {
       <td>${it.parsed ? `${select([["property", "Property"], ["entity", "Entity"]], it.target, `UP.items[${i}].target=this.value;UP.items[${i}].ownerId=null;render()`)} ${select(it.target === "property" ? propOpts : entOpts, it.ownerId, `UP.items[${i}].ownerId=this.value||null;render()`, "— Select —")}` : ""}</td>
       <td class="r">${it.parsed ? num(it.parsed.lines.length) : ""}</td>
       <td>${issue ? `<span class="badge b-bad">${esc(issue)}</span>` : `<span class="badge b-gray">Ready</span>`}</td></tr>`; }).join("")}</tbody></table></div>
-    <div class="hint" style="margin:10px 0">Each file replaces any trial balance already on file for that property or entity and month.</div>${uploadButtons(!ok.length)}`;
+    <div class="hint" style="margin:10px 0">Each file replaces what's already on file for that property or entity and month.</div>${ok.some(it => it.parsed.statements) ? refreshMonthsBox() : ""}${uploadButtons(!ok.length)}`;
 }
 async function commitTrialBalanceBatch() {
-  const ok = UP.items.filter(it => !tbBatchIssue(it)), skipped = UP.items.length - ok.length; let n = 0;
+  const ok = UP.items.filter(it => !tbBatchIssue(it)), skipped = UP.items.length - ok.length, warns = []; let n = 0, saved = 0, missing = false;
   for (const it of ok) {
     const t = it.parsed, table = it.target === "property" ? "propertyFinancials" : "entityFinancials";
     if (it.target === "property" && t.pcode) { const p = DB.get("properties", it.ownerId); if (p && !p.code) DB.upsert("properties", { ...p, code: t.pcode }); }
-    await DB.replaceWhere(table, { ownerId: it.ownerId, period: t.period },
+    if (it.target === "property" && t.statements && !missing) {
+      try { const r = await commitStatements(it.ownerId, t, it.fileName, UP.refreshMonths); if (r.missing) { missing = true; warns.push(r.warn); } else { saved++; if (r.warn) warns.push(`${it.fileName}: ${r.warn}`); } }
+      catch (e) { warns.push(`${it.fileName}: ${e.message}`); n++; continue; }
+    }
+    if (t.lines.length) await DB.replaceWhere(table, { ownerId: it.ownerId, period: t.period },
       t.lines.map(l => ({ ...l, id: `tb_${it.ownerId}_${t.period}_${l.account}`, ownerId: it.ownerId, period: t.period, source: it.fileName })));
     n++; if (ok.length > 3) toast(`Saved ${n} of ${ok.length} trial balances`);
   }
   await DB.commitBatch();
-  return [`${ok.length} trial balances saved (${num(ok.reduce((s, it) => s + it.parsed.lines.length, 0))} GL lines).`].concat(skipped ? [`${skipped} files skipped: ${UP.items.filter(it => tbBatchIssue(it)).map(it => `${it.fileName} (${tbBatchIssue(it)})`).join(", ")}.`] : []);
+  return [`${ok.length} trial balances saved (${num(ok.reduce((s, it) => s + it.parsed.lines.length, 0))} GL lines).`].concat(saved ? [`Balance Sheet, Income Statement and monthly statements saved for ${num(saved)} properties.`] : [], warns, skipped ? [`${skipped} files skipped: ${UP.items.filter(it => tbBatchIssue(it)).map(it => `${it.fileName} (${tbBatchIssue(it)})`).join(", ")}.`] : []);
 }
+const refreshMonthsBox = () => `<label class="toggle" style="margin-bottom:10px"><input type="checkbox" ${UP.refreshMonths ? "checked" : ""} onchange="UP.refreshMonths=this.checked">Refresh earlier months already on file with this file's Trailing 12 numbers</label>`;
 function guessTable() {
   const rows = UP.sheets[UP.sheetIdx].rows; let best = "properties", score = -1;
   UPLOADABLE.forEach(t => { const hi = findHeaderRow(rows, t); const m = autoMap((rows[hi] || []).map(clean.str), t); const sc = Object.keys(m).length / FIELDS[t].length + Object.keys(m).length * .05; if (sc > score) { score = sc; best = t; } });
@@ -125,7 +130,9 @@ function uploadPanel() {
       <div class="form-2" style="margin-top:12px"><div class="form-row"><label>Save as</label>${select([["property", "Property financials"], ["entity", "Entity financials"]], UP.target, "UP.target=this.value;UP.ownerId=null;render()")}</div>
       <div class="form-row"><label>${UP.target === "property" ? "Property" : "Entity"}</label>${select(ownerOpts.sort((a, b) => a[1].localeCompare(b[1])), UP.ownerId, "UP.ownerId=this.value;render()", "— Select —")}</div></div>
       ${UP.target === "property" && !UP.ownerId && t.pcode ? `<div class="notice bad">Property ${esc(t.pcode)} isn't in the database yet. Upload it first or pick the property above.</div>` : ""}
-      <div class="hint" style="margin-bottom:10px">Any trial balance already on file for this ${UP.target} and period is replaced.</div>${uploadButtons(!UP.ownerId || !t.period)}`;
+      ${UP.fromProperty && UP.target === "property" && UP.ownerId && UP.ownerId !== UP.fromProperty ? `<div class="notice bad" style="margin-bottom:10px">This file is for ${esc(DB.get("properties", UP.ownerId)?.name || "another property")}, not ${esc(DB.get("properties", UP.fromProperty)?.name || "the property you were on")}.</div>` : ""}
+      ${UP.target === "property" && t.statements ? `<div class="info-grid" style="margin-bottom:12px">${info("Statements found", esc(statementList(t.statements)))}${info("Basis", esc(t.statements.book || "—"))}</div>${refreshMonthsBox()}` : ""}
+      <div class="hint" style="margin-bottom:10px">Anything already on file for this ${UP.target} and period is replaced.${t.statements ? " Other months stay on file." : ""}</div>${uploadButtons(!UP.ownerId || !t.period)}`;
   }
   if (UP.format === "yardiAging") {
     const r = UP.parsed, matched = r.filter(x => findProperty(x.propertyCode)).length;
@@ -164,10 +171,13 @@ async function commitUpload() {
       const t = UP.parsed, table = UP.target === "property" ? "propertyFinancials" : "entityFinancials";
       if (UP.target === "property" && t.pcode) { const p = DB.get("properties", UP.ownerId); if (p && !p.code) DB.upsert("properties", { ...p, code: t.pcode }); }
       await DB.commitBatch();
+      const st = UP.target === "property" && t.statements ? await commitStatements(UP.ownerId, t, UP.fileName, UP.refreshMonths) : null;
       // One id per owner, month and account, so re-uploading a month updates the same rows.
-      await DB.replaceWhere(table, { ownerId: UP.ownerId, period: t.period },
+      if (t.lines.length) await DB.replaceWhere(table, { ownerId: UP.ownerId, period: t.period },
         t.lines.map(l => ({ ...l, id: `tb_${UP.ownerId}_${t.period}_${l.account}`, ownerId: UP.ownerId, period: t.period, source: UP.fileName })));
-      msgs = [`${t.lines.length} GL accounts saved for ${fmtPeriod(t.period)}.`];
+      msgs = [st?.text, st?.warn, t.lines.length ? `${t.lines.length} GL accounts saved for ${fmtPeriod(t.period)}.` : null].filter(Boolean);
+      // Back to the property the file was added from, on its Financials tab.
+      if (st && !st.missing && UP.fromProperty === UP.ownerId) Object.assign(state, { page: "properties", full: { kind: "property", id: UP.ownerId } });
     } else if (UP.format === "yardiAging") {
       const recs = UP.parsed.map(r => ({ ...RESOLVE.arAging(r), asOf: UP.asOf, collectorTab: r.collectorTab, pastTenant: r.pastTenant })).filter(Boolean);
       await DB.commitBatch();
@@ -194,19 +204,21 @@ function downloadTemplate(t) {
   const csv = FIELDS[t].map(f => `"${f[1]}"`).join(",") + "\n";
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = `Mon Ami ERP - ${TABLES[t]} template.csv`; a.click();
 }
-function exportAll() {
-  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(DB.data)], { type: "application/json" })); a.download = `Mon Ami ERP backup ${today()}.json`; a.click();
+async function exportAll() {
+  let statements; try { statements = await STMT.exportAll(); } catch (e) { return toast("Backup failed: " + (e.message || e)); }
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(statements ? { ...DB.data, propertyStatements: statements } : DB.data)], { type: "application/json" })); a.download = `Mon Ami ERP backup ${today()}.json`; a.click();
 }
 async function restoreAll(file) {
   if (!file || !confirm("Replace all data in the app with this backup?")) return;
   try { const d = JSON.parse(await file.text()); for (const t in TABLES) if (d[t]) await DB.replaceAll(t, d[t]);   // a backup made before a table existed leaves it alone
+    if (d.propertyStatements) await STMT.restore(d.propertyStatements);
     toast("Backup restored"); }
   catch (e) { console.error(e); toast("Restore failed: " + (e.message || e) + ". Reload and try again."); }
   render();
 }
 async function clearAllData() {
   if (!confirm("Delete all data in the app, including Knowledge Center documents? Download a backup first if you may need it. This can't be undone.")) return;
-  try { await DB.clearAll(); toast("All data cleared"); } catch (e) { console.error(e); toast("Couldn't clear all data: " + (e.message || e)); }
+  try { await DB.clearAll(); await STMT.clearAll(); toast("All data cleared"); } catch (e) { console.error(e); toast("Couldn't clear all data: " + (e.message || e)); }
   render();
 }
 

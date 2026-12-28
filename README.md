@@ -44,7 +44,10 @@ Upload in this order. Re-uploading a newer file updates matching records.
    asset/property manager, values, broker)
 4. Units, then Tenants (from the Yardi rent roll)
 5. Collections AR: Yardi aging report (all collector tabs at once)
-6. Financials: Yardi **Trial Balance** per property or ownership entity per month
+6. Property financials: the monthly Yardi financial package per property (Balance Sheet, Income
+   Statement and Trailing 12 tabs), one file or a .zip. Each statement can also be loaded on its own.
+   Adding a month never removes older months.
+7. Trial balances: Yardi **Trial Balance** per property or ownership entity per month
    (the month-end close workbook works as is; the `Trial Balance` tab is read)
 
 Each database also has a CSV template on the Data Uploads page.
@@ -66,6 +69,8 @@ Each database also has a CSV template on the Data Uploads page.
 - `js/db.js` data layer (browser or Supabase), relationships, metrics, financial math
 - `js/importers.js` CSV/Excel and Yardi format importers
 - `js/ui.js` shell, navigation, tables, popups (single click = preview, double click = full view)
+- `js/statements.js` Balance Sheet, Income Statement and Trailing 12 in a property's Financials tab, stored in
+  their own tables (`supabase/property_statements.sql`; run it once after `schema.sql`)
 - `js/financials.js` Funds, Entities, Properties, Tenants
 - `js/leasing.js` Leasing & Sales pipelines
 - `js/dashboard.js` landing dashboard
