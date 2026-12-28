@@ -248,8 +248,30 @@ const PROP_VIEWS = {
   leasing: { label: "Leasing", cols: ["code", "address", "city", "state", "type", "area", "vacantArea", "occupancy", "listing", "leasingRep", "broker", "brokerStart", "brokerExp", "status"] },
   all: { label: "All", cols: ["code", "address", "city", "state", "zip", "type", "units", "area", "vacantArea", "occupancy", "rent", "am", "pm", "fund", "entity", "purchasePrice", "appraisedValue", "appraisalDate", "listing", "leasingRep", "broker", "brokerExp", "status"] },
 };
+/* Admin bulk assignment: tick properties, then assign an asset manager, property manager or leasing rep to all of them. */
+const PROP_ASSIGN = { am: ["assetManagerId", "Asset Manager"], pm: ["propertyManagerId", "Property Manager"], rep: ["leasingRepId", "Leasing Rep"] };
+const propSel = () => (state.propSel ||= []);
+function togglePropSel(id, on) { const s = new Set(propSel()); on ? s.add(id) : s.delete(id); state.propSel = [...s]; render(); }
+function togglePropSelAll(on) { state.propSel = on ? filteredProperties().map(p => p.id) : []; render(); }
+const selCol = rows => ({ h: "", cls: "sel", hh: `<input type="checkbox" title="Select all shown" ${rows.length && rows.every(p => propSel().includes(p.id)) ? "checked" : ""} onclick="event.stopPropagation()" onchange="togglePropSelAll(this.checked)">`,
+  r: p => `<input type="checkbox" ${propSel().includes(p.id) ? "checked" : ""} onclick="event.stopPropagation()" ondblclick="event.stopPropagation()" onchange="togglePropSel('${esc(p.id)}',this.checked)">` });
+function bulkAssign(kind) {
+  if (!kind || !AUTH.isAdmin()) return render();
+  const [field, role] = PROP_ASSIGN[kind], ids = propSel().filter(id => DB.get("properties", id));
+  if (!ids.length) return render();
+  openForm(`Assign ${role} · ${ids.length} propert${ids.length > 1 ? "ies" : "y"}`, [
+    { k: "userId", label: role, type: "select", options: userOptions(role, "— Unassigned (clear) —"), value: "", span: 2 },
+  ], async v => {
+    DB.beginBatch();
+    ids.forEach(id => DB.upsert("properties", { ...DB.get("properties", id), [field]: v.userId || "" }));
+    try { await DB.commitBatch(); } catch (e) { DB._err(e); return false; }
+    state.propSel = []; toast(`${role} ${v.userId ? "assigned to" : "cleared on"} ${ids.length} propert${ids.length > 1 ? "ies" : "y"}`);
+  }, { saveLabel: "Assign" });
+}
 PAGES.properties = () => {
-  const fl = F("properties"), rows = filteredProperties();
+  const fl = F("properties"), rows = filteredProperties(), admin = AUTH.isAdmin();
+  if (admin && state.propSel?.length) { const ok = new Set(DB.all("properties").map(p => p.id)); state.propSel = state.propSel.filter(id => ok.has(id)); }
+  const nSel = admin ? propSel().length : 0;
   const view = PROP_VIEWS[state.propView] ? state.propView : "default";
   const cols = [...PROP_VIEWS[view].cols]; if (state.showAR.properties && !cols.includes("ar30")) cols.splice(cols.length - 1, 0, "ar30");
   const chips = [["occBelow", "Occupancy below " + pct(fl.occBelow)], ["arOver30", "AR over 30 days"], ["vacant", "Has vacant space"], ["brokerExp", "Broker expiring within 30 days"], ["noAM", "No asset manager"], ["noEntity", "No entity"]].filter(c => fl[c[0]]);
@@ -262,9 +284,10 @@ PAGES.properties = () => {
       ${select(userOptions("Asset Manager", "All asset managers").slice(1), fl.am, "setF('properties','am',this.value)", "All asset managers")}
       ${select(userOptions("Property Manager", "All property managers").slice(1), fl.pm, "setF('properties','pm',this.value)", "All property managers")}
       ${chips.map(c => `<span class="chip" onclick="setF('properties','${c[0]}',null)">${esc(c[1])} ✕</span>`).join("")}
-      <div class="page-actions">${arToggle("properties")}${AUTH.canEdit("properties") ? `<button class="btn gold" onclick="editProperty()">+ Add Property</button>` : ""}</div></div>
+      <div class="page-actions">${nSel ? `<span class="hint" style="white-space:nowrap">${nSel} selected · <span class="link" onclick="setState({propSel:[]})">Clear</span></span>
+        <select class="bulk-assign" onchange="bulkAssign(this.value)"><option value="">Assign to selected…</option>${Object.entries(PROP_ASSIGN).map(([k, v]) => `<option value="${k}">${v[1]}</option>`).join("")}</select>` : ""}${arToggle("properties")}${AUTH.canEdit("properties") ? `<button class="btn gold" onclick="editProperty()">+ Add Property</button>` : ""}</div></div>
     ${portfolioStatCards(M.rollup(rows))}
-    ${card(`Properties (${rows.length})`, `<div class="hint" style="margin-bottom:10px">${esc(PROP_VIEWS[view].label)} view · click a row for a preview, double-click for the full screen</div>` + table(cols.map(k => PROP_COLS[k]), rows, "property"),
+    ${card(`Properties (${rows.length})`, `<div class="hint" style="margin-bottom:10px">${esc(PROP_VIEWS[view].label)} view · click a row for a preview, double-click for the full screen</div>` + table([...(admin ? [selCol(rows)] : []), ...cols.map(k => PROP_COLS[k])], rows, "property"),
       `<div class="seg">${Object.entries(PROP_VIEWS).map(([k, v]) => `<button class="${view === k ? "on" : ""}" onclick="setState({propView:'${k}'})">${v.label}</button>`).join("")}</div>`)}`;
 };
 PREVIEW.property = id => {
