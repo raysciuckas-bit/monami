@@ -176,23 +176,44 @@ function pivotMonths(rows, months) {
   all.forEach((x, i) => { if (x.line_type !== "header") return; for (let j = i + 1; j < all.length; j++) { if (all[j].line_type === "line" && all[j].on) { x.on = true; return; } if (all[j].line_type === "total" && !all[j].on) return; } });
   return all.filter(x => x.on);
 }
+/* Months loaded only as ledger accounts (a trial balance, or a package loaded before the statement
+   tables existed) are laid out as a Balance Sheet and Income Statement, so every property uses the same tabs. */
+function withLedgerMonths(id, d) {
+  const out = { balance: [...(d.balance || [])], income: [...(d.income || [])], monthly: d.monthly || [] };
+  const hasB = new Set(out.balance.map(r => r.period)), hasI = new Set(out.income.map(r => r.period));
+  FIN.periods("property", [id]).forEach(period => {
+    const { grp, totals: T } = FIN.summarize(FIN.rows("property", [id], period)); let n = 0;
+    const row = (account, name, line_type, v) => ({ period, account, name, line_type, sort: String(n++).padStart(4, "0"), ...v });
+    const sections = (list, val) => list.flatMap(([cls, sign, total, extra = []]) => { const g = grp(cls); return g.length + extra.length ? [row("", cls === "Other Expenses" ? "INTEREST & OTHER" : cls.toUpperCase(), "header", {}), ...g.map(l => row(l.account, l.name, "line", val(l, sign))), ...extra.map(e => row(...e)), row("", ...total)] : []; });
+    if (!hasB.has(period) && ["Assets", "Liabilities", "Equity"].some(c => grp(c).length)) {
+      const amt = v => ({ amount: v });
+      out.balance.push(...sections([["Assets", 1, ["TOTAL ASSETS", "total", amt(T.assets)]], ["Liabilities", -1, ["TOTAL LIABILITIES", "total", amt(T.liabilities)]],
+        ["Equity", -1, ["TOTAL CAPITAL", "total", amt(T.equity + T.netYTD)], [["", "Current Earnings", "line", amt(T.netYTD)]]]], (l, s) => amt(s * l.ending)),
+        row("", "TOTAL LIABILITIES AND CAPITAL", "total", amt(T.liabilities + T.equity + T.netYTD)));
+    }
+    if (!hasI.has(period) && ["Income", "Operating Expenses", "Other Expenses"].some(c => grp(c).length)) {
+      const pct = (v, of) => of ? v / of * 100 : 0, amt = (m, y) => ({ month_amount: m, month_pct: pct(m, T.incomeMTD), ytd_amount: y, ytd_pct: pct(y, T.incomeYTD) });
+      out.income.push(...sections([["Income", -1, ["TOTAL INCOME", "total", amt(T.incomeMTD, T.incomeYTD)]], ["Operating Expenses", 1, ["TOTAL OPERATING EXPENSES", "total", amt(T.opexMTD, T.opexYTD)]],
+        ["Other Expenses", 1, ["TOTAL INTEREST & OTHER", "total", amt(T.otherMTD, T.otherYTD)]]], (l, s) => amt(s * l.period, s * l.ending)),
+        row("", "NET INCOME", "total", amt(T.netMTD, T.netYTD)));
+    }
+  });
+  return out;
+}
 function propertyFinancialsTab(id) {
   const d = STMT.view(id), admin = AUTH.isAdmin(), s = state.stmt || {};
   const upload = admin ? `<label class="btn gold">+ Add month<input type="file" accept=".xlsx,.xls,.xlsm" style="display:none" onchange="addStatementMonth(this.files)"></label>` : "";
   const setup = STMT.missing && admin ? `<div class="notice bad mb">The statement tables aren't in the database yet. Run <b>supabase/property_statements.sql</b> in the Supabase SQL Editor, then reload this page.</div>` : "";
   if (!d.balance && !STMT.missing && !d.error) return `<div class="empty">Loading statements…</div>`;
   if (d.error && !d.balance) return `<div class="notice bad">Couldn't load the statements: ${esc(d.error)}</div>`;
-  if (!d.balance || !(d.balance.length + d.income.length + d.monthly.length)) {
-    // Months loaded before these tables existed, or from a trial balance.
-    if (FIN.periods("property", [id]).length) return `${setup}<div class="toolbar"><span class="hint">From an earlier upload. Add the Yardi financial package to see the Balance Sheet, Income Statement and Trailing 12.</span><div class="page-actions">${upload}</div></div>` + financialStatement("property", [id], "property");
-    return `${setup}<div class="empty">No financial statements yet.${admin ? ` Add this property's Yardi financial package to load its Balance Sheet, Income Statement and Trailing 12.<div style="margin-top:14px">${upload}</div>` : ""}</div>`;
-  }
-  const tab = STMT_TABLES[s.tab] ? s.tab : "balance", totals = !!s.totals, rows = d[tab], months = stmtMonths(rows);
+  const data = withLedgerMonths(id, d);
+  if (!(data.balance.length + data.income.length + data.monthly.length)) return `${setup}<div class="empty">No financial statements yet.${admin ? ` Add this property's Yardi financial package to load its Balance Sheet, Income Statement and Trailing 12.<div style="margin-top:14px">${upload}</div>` : ""}</div>`;
+  const tab = STMT_TABLES[s.tab] ? s.tab : "balance", totals = !!s.totals, rows = data[tab], months = stmtMonths(rows);
   const nav = `<div class="seg">${[["balance", "Balance Sheet"], ["income", "Income Statement"], ["monthly", "Trailing 12 Months"]].map(([k, l]) => `<button class="${tab === k ? "on" : ""}" onclick="setStmt('tab','${k}')">${l}</button>`).join("")}</div>`;
   const detail = `<div class="seg">${[[false, "Detail"], [true, "Totals only"]].map(([k, l]) => `<button class="${totals === k ? "on" : ""}" onclick="setStmt('totals',${k})">${l}</button>`).join("")}</div>`;
-  const bar = picker => `<div class="toolbar">${nav}${picker}<div class="page-actions">${detail}${upload}</div></div>`;
+  const bar = picker => `${setup}<div class="toolbar">${nav}${picker}<div class="page-actions">${detail}${upload}</div></div>`;
   const book = rows.find(r => r.book)?.book, basis = book ? ` · ${esc(book)} basis` : "";
-  if (!months.length) return bar("") + `<div class="empty">This statement hasn't been loaded for this property yet.</div>`;
+  if (!months.length) return bar("") + `<div class="empty">${{ balance: "Balance Sheet", income: "Income Statement", monthly: "Trailing 12" }[tab]} not loaded yet.${admin ? " Use + Add month to load this property's Yardi financial package." : ""}</div>`;
 
   if (tab === "monthly") {
     const years = [...new Set(months.map(m => m.slice(0, 4)))].reverse();
@@ -206,7 +227,7 @@ function propertyFinancialsTab(id) {
   }
   const month = months.includes(s.month) ? s.month : months[months.length - 1];
   const picker = select([...months].reverse().map(m => [m, fmtPeriod(m)]), month, "setStmt('month',this.value)");
-  const lines = rows.filter(r => r.period === month).sort((a, b) => a.account.localeCompare(b.account)), hint = `<span class="hint">${esc(book || "")}${book ? " basis" : ""}</span>`;
+  const lines = rows.filter(r => r.period === month).sort((a, b) => (a.sort || a.account).localeCompare(b.sort || b.account)), hint = `<span class="hint">${esc(book || "")}${book ? " basis" : ""}</span>`;
   if (tab === "balance") return bar(picker) + card(`Balance Sheet · ${fmtPeriod(month)}`, stmtTable(["Balance"], lines, r => acctCell(r.amount), totals), hint);
   const pct = v => `<td class="r hint">${v == null || v === "" ? "" : (+v).toFixed(1) + "%"}</td>`;
   return bar(picker) + stmtCards(lines, r => +r.ytd_amount || 0, "Year to date")
