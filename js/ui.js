@@ -213,10 +213,26 @@ const noAccess = label => card(label, `<div class="empty">You don't have access 
 function globalSearchResults(q) {
   q = norm(q); if (q.length < 2) return [];
   const hit = s => norm(s).includes(q);
+  // Typing a Yardi property code (P0000123, or its start such as P00001) also finds the property's LLC and fund(s).
+  const isCode = /^p\d+$/.test(q.replace(/\s+/g, ""));
+  const codeHit = p => isCode && norm(p.code).replace(/\s+/g, "").startsWith(q.replace(/\s+/g, "")) || hit(p.code);
+  const props = DB.all("properties").filter(p => codeHit(p) || hit(p.name) || hit(p.address) || hit(p.city));
+  const byCode = isCode ? props.filter(codeHit) : [];
+  const codeEnts = new Map(), codeFunds = new Map();
+  byCode.forEach(p => {
+    const e = REL.entityOf(p); if (e) codeEnts.set(e.id, (codeEnts.get(e.id) || []).concat(p.code));
+    REL.fundsOfProperty(p).forEach(f => codeFunds.set(f.id, (codeFunds.get(f.id) || []).concat(p.code)));
+  });
+  const codes = list => " · owns " + (list.length > 2 ? list.length + " matching properties" : list.map(c => String(c).toUpperCase()).join(", "));
+  const funds = DB.all("funds").filter(f => hit(f.name) || hit(f.code) || codeFunds.has(f.id));
+  const ents = DB.all("entities").filter(e => hit(e.name) || hit(e.code) || codeEnts.has(e.id));
+  const pRows = props.sort((a, b) => codeHit(b) - codeHit(a)).map(p => ({ kind: "property", id: p.id, label: p.name, sub: "Property · " + (p.code ? String(p.code).toUpperCase() : "") }));
+  const fRows = funds.map(f => ({ kind: "fund", id: f.id, label: f.name, sub: "Fund" + (codeFunds.has(f.id) ? codes(codeFunds.get(f.id)) : "") }));
+  const eRows = ents.map(e => ({ kind: "entity", id: e.id, label: e.name, sub: "Entity" + (codeEnts.has(e.id) ? codes(codeEnts.get(e.id)) : "") }));
+  // For a code, show the property first (up to 4), then its LLC and fund(s).
+  const ordered = isCode ? [...pRows.slice(0, 4), ...eRows, ...fRows, ...pRows.slice(4)] : [...fRows, ...eRows, ...pRows];
   return [
-    ...DB.all("funds").filter(f => hit(f.name)).map(f => ({ kind: "fund", id: f.id, label: f.name, sub: "Fund" })),
-    ...DB.all("entities").filter(e => hit(e.name) || hit(e.code)).map(e => ({ kind: "entity", id: e.id, label: e.name, sub: "Entity" })),
-    ...DB.all("properties").filter(p => hit(p.name) || hit(p.code) || hit(p.address) || hit(p.city)).map(p => ({ kind: "property", id: p.id, label: p.name, sub: "Property · " + (p.code || "") })),
+    ...ordered,
     ...DB.all("tenants").filter(t => hit(t.name) || hit(t.code)).map(t => ({ kind: "tenant", id: t.id, label: t.name, sub: "Tenant · " + (t.code || "") })),
     ...(typeof kcVisible === "function" ? kcVisible() : []).filter(a => hit(a.title) || hit(a.summary)).map(a => ({ kind: "article", id: a.id, label: a.title, sub: kcPathText(a.menuId) })),
   ].filter(r => AUTH.can(KIND_SECTION[r.kind])).slice(0, 12);

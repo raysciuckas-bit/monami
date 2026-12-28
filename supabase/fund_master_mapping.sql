@@ -1,7 +1,9 @@
 -- Mon Ami ERP: Fund Master List mapping (fund -> LLC -> property)
 -- Run in Supabase: SQL Editor > New query > paste this whole file > Run.
--- Safe to run more than once. Records that already exist (matched by name, or by
--- Yardi property code) keep their id and any other details; only the links are set.
+-- Safe to run more than once. Properties are linked to their LLC and fund by Yardi
+-- property code (P code), which is unique. The name is used only for the few properties
+-- that have no P code yet. Funds and LLCs are matched by name. Records that already
+-- exist keep their id and any other details; only the links are set.
 -- Each property is stamped with masterListName (its name in the Fund Master List), so
 -- the script still finds it after a Yardi upload renames it or adds its code.
 -- The Fund Master List is treated as the source of truth for:
@@ -757,85 +759,85 @@ declare
    "funds": []
   },
   {
-   "key": "prop_1011_w_avenue",
-   "code": null,
+   "key": "p0000244",
+   "code": "p0000244",
    "name": "1011 W Avenue",
    "entity": "ent_mon_ami_partners_nm_llc",
    "funds": []
   },
   {
-   "key": "prop_52_spruce",
-   "code": null,
+   "key": "p0000310",
+   "code": "p0000310",
    "name": "52 Spruce",
    "entity": "ent_mon_ami_partners_me_llc",
    "funds": []
   },
   {
-   "key": "prop_102_110_main_st",
-   "code": null,
+   "key": "p0000281",
+   "code": "p0000281",
    "name": "102-110 Main st",
    "entity": "ent_mon_ami_partners_me_llc",
    "funds": []
   },
   {
-   "key": "prop_1250_1270_east_105th_st",
-   "code": null,
+   "key": "p0000294",
+   "code": "p0000294",
    "name": "1250 - 1270 East 105th St",
    "entity": "ent_mon_ami_partners_oh_llc",
    "funds": []
   },
   {
-   "key": "prop_918_s_alabama_ave",
-   "code": null,
+   "key": "p0000352",
+   "code": "p0000352",
    "name": "918 S Alabama Ave",
    "entity": "ent_mon_ami_partners_oh_llc",
    "funds": []
   },
   {
-   "key": "prop_1451_spruce_st",
-   "code": null,
+   "key": "p0000353",
+   "code": "p0000353",
    "name": "1451 Spruce St",
    "entity": "ent_mon_ami_partners_oh_llc",
    "funds": []
   },
   {
-   "key": "prop_6316_umbra_road",
-   "code": null,
+   "key": "p0000319",
+   "code": "p0000319",
    "name": "6316 Umbra Road",
    "entity": "ent_mon_ami_partners_ca_llc",
    "funds": []
   },
   {
-   "key": "prop_2461_2489_bauman_dr",
-   "code": null,
+   "key": "p0000380",
+   "code": "p0000380",
    "name": "2461-2489 Bauman Dr",
    "entity": "ent_mon_ami_partners_wooster_llc",
    "funds": []
   },
   {
-   "key": "prop_1203_north_hobart",
-   "code": null,
+   "key": "p0000311",
+   "code": "p0000311",
    "name": "1203 North Hobart",
    "entity": "ent_kona_from_above",
    "funds": []
   },
   {
-   "key": "prop_425_w_gibson_st",
-   "code": null,
+   "key": "p0000325",
+   "code": "p0000325",
    "name": "425 W Gibson st",
    "entity": "ent_kona_from_above",
    "funds": []
   },
   {
-   "key": "prop_3020_n_lincoln_ave",
-   "code": null,
+   "key": "p0000346",
+   "code": "p0000346",
    "name": "3020 N Lincoln Ave",
    "entity": "ent_open_shake_cooper",
    "funds": []
   },
   {
-   "key": "prop_1033_w_van_buren",
-   "code": null,
+   "key": "p0000348",
+   "code": "p0000348",
    "name": "1033 W Van Buren",
    "entity": "ent_zo_partners",
    "funds": []
@@ -855,64 +857,64 @@ declare
    "funds": []
   },
   {
-   "key": "prop_1111_1117_claremont",
-   "code": null,
+   "key": "p0000417",
+   "code": "p0000417",
    "name": "1111-1117 Claremont",
    "entity": "ent_ma_ashland_oh_llc",
    "funds": []
   },
   {
-   "key": "prop_5915_21_bluebonnet_blvd",
-   "code": null,
+   "key": "p0000411",
+   "code": "p0000411",
    "name": "5915-21 Bluebonnet Blvd",
    "entity": "ent_ma_bluebonnet_llc_1b",
    "funds": []
   },
   {
-   "key": "prop_301_brooks_street",
-   "code": null,
+   "key": "p0000434",
+   "code": "p0000434",
    "name": "301 Brooks Street",
    "entity": "ent_ma_pelahatchie_owner_llc",
    "funds": []
   },
   {
-   "key": "prop_4341_highway_80_west",
-   "code": null,
+   "key": "p0000435",
+   "code": "p0000435",
    "name": "4341 Highway 80 West",
    "entity": "ent_ma_pelahatchie_owner_llc",
    "funds": []
   },
   {
-   "key": "prop_4326_highway_80_west",
-   "code": null,
+   "key": "p0000436",
+   "code": "p0000436",
    "name": "4326 Highway 80 West",
    "entity": "ent_ma_pelahatchie_owner_llc",
    "funds": []
   },
   {
-   "key": "prop_208_industrial_drive",
-   "code": null,
+   "key": "p0000437",
+   "code": "p0000437",
    "name": "208 Industrial Drive",
    "entity": "ent_ma_pelahatchie_owner_llc",
    "funds": []
   },
   {
-   "key": "prop_766_degurse_avenue",
-   "code": null,
+   "key": "p0000427",
+   "code": "p0000427",
    "name": "766 Degurse Avenue",
    "entity": "ent_ma_marine_city_owner_llc",
    "funds": []
   },
   {
-   "key": "prop_202_400_409_industrial_park_street",
-   "code": null,
+   "key": "p0000398",
+   "code": "p0000398",
    "name": "202, 400, & 409 Industrial Park Street",
    "entity": "ent_industrial_park_street_owner_llc",
    "funds": []
   },
   {
-   "key": "prop_1300_se_82nd_street",
-   "code": null,
+   "key": "p0000445",
+   "code": "p0000445",
    "name": "1300 SE 82nd Street",
    "entity": "ent_ma_swv_okc_industrial_owner_llc",
    "funds": []
@@ -925,92 +927,92 @@ declare
    "funds": []
   },
   {
-   "key": "prop_896_bowling_green",
-   "code": null,
+   "key": "p0000390",
+   "code": "p0000390",
    "name": "896 Bowling Green",
    "entity": "ent_mon_ami_lexington_llc",
    "funds": []
   },
   {
-   "key": "prop_8604_w_brown_deer_rd_unit_3",
-   "code": null,
+   "key": "p0000347",
+   "code": "p0000347",
    "name": "8604 W Brown Deer Rd, Unit 3",
    "entity": "ent_mon_ami_partners_qozf_llc",
    "funds": []
   },
   {
-   "key": "prop_15800_15840_s_harlem_ave",
-   "code": null,
+   "key": "p0000368",
+   "code": "p0000368",
    "name": "15800-15840 S Harlem Ave",
    "entity": "ent_mon_ami_ktj_llc",
    "funds": []
   },
   {
-   "key": "prop_5811_5861_forest_hills_rd",
-   "code": null,
+   "key": "p0000379",
+   "code": "p0000379",
    "name": "5811-5861 Forest Hills Rd",
    "entity": "ent_mon_ami_ktj_llc",
    "funds": []
   },
   {
-   "key": "prop_4206_4262_north_1st_avenue",
-   "code": null,
+   "key": "p0000377",
+   "code": "p0000377",
    "name": "4206 - 4262 North 1st Avenue",
    "entity": "ent_ph_rhilito_crossing_jv_llc",
    "funds": []
   },
   {
-   "key": "prop_2020_n_amidon_ave",
-   "code": null,
+   "key": "p0000429",
+   "code": "p0000429",
    "name": "2020 N Amidon Ave",
    "entity": "ent_ma_wichita_owner_llc",
    "funds": []
   },
   {
-   "key": "prop_3600_capital_avenue_sw",
-   "code": null,
+   "key": "p0000439",
+   "code": "p0000439",
    "name": "3600 Capital Avenue SW",
    "entity": "ent_ma_battle_creek_llc",
    "funds": []
   },
   {
-   "key": "prop_161_w_harrison_c102",
-   "code": null,
+   "key": "p0000015",
+   "code": "p0000015",
    "name": "161 W Harrison #C102",
    "entity": "ent_tempo_ventures_llc",
    "funds": []
   },
   {
-   "key": "prop_319_e_saint_catherine_st",
-   "code": null,
+   "key": "p0000285",
+   "code": "p0000285",
    "name": "319 E Saint Catherine St.",
    "entity": "ent_beam_and_balance_llc",
    "funds": []
   },
   {
-   "key": "prop_160_170_eastgate_rd",
-   "code": null,
+   "key": "p0000327",
+   "code": "p0000327",
    "name": "160 - 170 Eastgate Rd",
    "entity": "ent_beam_and_balance_llc",
    "funds": []
   },
   {
-   "key": "prop_6522_s_ellis_ave",
-   "code": null,
+   "key": "p0000061",
+   "code": "p0000061",
    "name": "6522 S. Ellis Ave.",
    "entity": "ent_beam_and_balance_2_llc",
    "funds": []
   },
   {
-   "key": "prop_11022_s_vernon_avenue",
-   "code": null,
+   "key": "p0000291",
+   "code": "p0000291",
    "name": "11022 S Vernon Avenue",
    "entity": "ent_beam_and_balance_2_llc",
    "funds": []
   },
   {
-   "key": "prop_120_e_clark_street",
-   "code": null,
+   "key": "p0000315",
+   "code": "p0000315",
    "name": "120 E Clark Street",
    "entity": "ent_beam_and_balance_2_llc",
    "funds": []
@@ -1023,106 +1025,106 @@ declare
    "funds": []
   },
   {
-   "key": "prop_7423_w_archer_avenue_unit_1w",
-   "code": null,
+   "key": "p0000046",
+   "code": "p0000046",
    "name": "7423 W Archer Avenue, Unit-1W",
    "entity": "ent_holy_key_llc",
    "funds": []
   },
   {
-   "key": "prop_1311_1315_e_main_st_102_s_13th_ave",
-   "code": null,
+   "key": "p0000326",
+   "code": "p0000326",
    "name": "1311 - 1315 E Main St / 102 S 13th Ave",
    "entity": "ent_holy_key_llc",
    "funds": []
   },
   {
-   "key": "prop_1434_w_montrose",
-   "code": null,
+   "key": "p0000026",
+   "code": "p0000026",
    "name": "1434 W Montrose",
    "entity": "ent_12th_street_chicago_heights_llc",
    "funds": []
   },
   {
-   "key": "prop_161_w_harrison_st_unit_1106_1108",
-   "code": null,
+   "key": "p0000048",
+   "code": "p0000048",
    "name": "161 W Harrison St Unit 1106 - 1108",
    "entity": "ent_anand_deepa_arla",
    "funds": []
   },
   {
-   "key": "prop_233_e_13th_st_503",
-   "code": null,
+   "key": "p0000049",
+   "code": "p0000049",
    "name": "233 E 13th St #503",
    "entity": "ent_anand_deepa_arla",
    "funds": []
   },
   {
-   "key": "prop_4920_garden_green",
-   "code": null,
+   "key": "p0000096",
+   "code": "p0000096",
    "name": "4920 Garden Green",
    "entity": "ent_ande_holdings_llc",
    "funds": []
   },
   {
-   "key": "prop_227_ottawa_ave",
-   "code": null,
+   "key": "p0000157",
+   "code": "p0000157",
    "name": "227 Ottawa Ave",
    "entity": "ent_ande_holdings_llc",
    "funds": []
   },
   {
-   "key": "prop_3612_w_lincoln_hwy",
-   "code": null,
+   "key": "p0000025",
+   "code": "p0000025",
    "name": "3612 W Lincoln Hwy",
    "entity": "ent_das_homes_llc",
    "funds": []
   },
   {
-   "key": "prop_7_trafalgar",
-   "code": null,
+   "key": "p0000423",
+   "code": "p0000423",
    "name": "7 Trafalgar",
    "entity": "ent_ma_trafalgar_llc",
    "funds": []
   },
   {
-   "key": "prop_1998_port_edwards",
-   "code": null,
+   "key": "p0000459",
+   "code": "p0000459",
    "name": "1998 Port Edwards",
    "entity": "ent_port_edwards_llc",
    "funds": []
   },
   {
-   "key": "prop_216_w_madison_st",
-   "code": null,
+   "key": "p0000023",
+   "code": "p0000023",
    "name": "216 W Madison St",
    "entity": "ent_mar_hvs_llc",
    "funds": []
   },
   {
-   "key": "prop_4001_n_perryville_rd",
-   "code": null,
+   "key": "p0000028",
+   "code": "p0000028",
    "name": "4001 N Perryville Rd",
    "entity": "ent_mar_juhi_llc",
    "funds": []
   },
   {
-   "key": "prop_1800_circuit_dr",
-   "code": null,
+   "key": "p0000037",
+   "code": "p0000037",
    "name": "1800 Circuit Dr",
    "entity": "ent_mar_riyan_llc",
    "funds": []
   },
   {
-   "key": "prop_205_e_washington_round",
-   "code": null,
+   "key": "p0000086",
+   "code": "p0000086",
    "name": "205 E Washington Round",
    "entity": "ent_mar_riyan_llc",
    "funds": []
   },
   {
-   "key": "prop_1149_e_sibley_blvd",
-   "code": null,
+   "key": "p0000039",
+   "code": "p0000039",
    "name": "1149 E Sibley Blvd",
    "entity": "ent_mav_madison_developments_llc",
    "funds": []
@@ -1135,8 +1137,8 @@ declare
    "funds": []
   },
   {
-   "key": "prop_1843_j_a_cocharan_bypass",
-   "code": null,
+   "key": "p0000382",
+   "code": "p0000382",
    "name": "1843 J A Cocharan Bypass",
    "entity": null,
    "funds": [
@@ -1144,22 +1146,22 @@ declare
    ]
   },
   {
-   "key": "prop_1272_upper_front_st",
-   "code": null,
+   "key": "p0000359",
+   "code": "p0000359",
    "name": "1272 Upper Front st",
    "entity": "ent_fqc_ny_llc",
    "funds": []
   },
   {
-   "key": "prop_2314_w_route_120",
-   "code": null,
+   "key": "p0000030",
+   "code": "p0000030",
    "name": "2314 W Route 120",
    "entity": "ent_mon_ami_properties_llc",
    "funds": []
   },
   {
-   "key": "prop_2269_n_sheridan_rd",
-   "code": null,
+   "key": "p0000033",
+   "code": "p0000033",
    "name": "2269 N Sheridan Rd",
    "entity": "ent_mon_ami_properties_llc",
    "funds": []
@@ -1172,36 +1174,36 @@ declare
    "funds": []
   },
   {
-   "key": "prop_tax_sale_2417_2421_sheridan_rd_land",
-   "code": null,
+   "key": "p0000089",
+   "code": "p0000089",
    "name": "(Tax Sale) 2417 - 2421 Sheridan Rd. (Land)",
    "entity": "ent_mon_ami_properties_llc",
    "funds": []
   },
   {
-   "key": "prop_sec_ackman_ronan_land",
-   "code": null,
+   "key": "p0000090",
+   "code": "p0000090",
    "name": "SEC Ackman & Ronan (Land)",
    "entity": "ent_mon_ami_properties_llc",
    "funds": []
   },
   {
-   "key": "prop_1315_prince_drive",
-   "code": null,
+   "key": "p0000304",
+   "code": "p0000304",
    "name": "1315 Prince Drive",
    "entity": "ent_mon_ami_properties_llc",
    "funds": []
   },
   {
-   "key": "prop_apple_valley_and_green_meadow_land",
-   "code": null,
+   "key": "p0000084",
+   "code": "p0000084",
    "name": "Apple Valley and Green Meadow (Land)",
    "entity": "ent_mon_ami_realty_circle_line_investment",
    "funds": []
   },
   {
-   "key": "prop_3635_3637_w_roosevelt_rd_land",
-   "code": null,
+   "key": "p0000094",
+   "code": "p0000094",
    "name": "3635 - 3637 W. Roosevelt Rd (Land)",
    "entity": "ent_mon_ami_realty_circle_line_investment",
    "funds": []
@@ -1263,78 +1265,78 @@ declare
    "funds": []
   },
   {
-   "key": "prop_3680_casimer_pulaski_dr_land",
-   "code": null,
+   "key": "p0000088",
+   "code": "p0000088",
    "name": "3680 Casimer Pulaski Dr. (Land)",
    "entity": "ent_mon_ami_properties_llc",
    "funds": []
   },
   {
-   "key": "prop_24659_w_grasslake_rd",
-   "code": null,
+   "key": "p0000029",
+   "code": "p0000029",
    "name": "24659 W Grasslake Rd",
    "entity": "ent_mon_ami_properties_llc",
    "funds": []
   },
   {
-   "key": "prop_1525_nations_dr_land",
-   "code": null,
+   "key": "p0000082",
+   "code": "p0000082",
    "name": "1525 Nations Dr (Land)",
    "entity": "ent_mon_ami_properties_llc",
    "funds": []
   },
   {
-   "key": "prop_1545_nations_dr_land",
-   "code": null,
+   "key": "p0000083",
+   "code": "p0000083",
    "name": "1545 Nations Dr (Land)",
    "entity": "ent_mon_ami_properties_llc",
    "funds": []
   },
   {
-   "key": "prop_113_117_w_chicago_st",
-   "code": null,
+   "key": "p0000035",
+   "code": "p0000035",
    "name": "113 - 117 W Chicago St",
    "entity": "ent_mar_shum_llc",
    "funds": []
   },
   {
-   "key": "prop_16w611_mockingbird_lane_unit_102",
-   "code": null,
+   "key": "p0000047",
+   "code": "p0000047",
    "name": "16W611 Mockingbird Lane Unit 102",
    "entity": "ent_mar_shum_llc",
    "funds": []
   },
   {
-   "key": "prop_1922_w_47th_st_residential",
-   "code": null,
+   "key": "p0000252",
+   "code": "p0000252",
    "name": "1922 W 47th St (Residential)",
    "entity": "ent_mar_shum_llc",
    "funds": []
   },
   {
-   "key": "prop_1922_w_47th_street",
-   "code": null,
+   "key": "p0000009",
+   "code": "p0000009",
    "name": "1922 W 47th Street",
    "entity": "ent_mar_shum_llc",
    "funds": []
   },
   {
-   "key": "prop_2009_w_belmont_ave",
-   "code": null,
+   "key": "p0000018",
+   "code": "p0000018",
    "name": "2009 W Belmont Ave.",
    "entity": "ent_mar_shum_llc",
    "funds": []
   },
   {
-   "key": "prop_3396_i_75_business_spur",
-   "code": null,
+   "key": "p0000045",
+   "code": "p0000045",
    "name": "3396 I-75 Business Spur",
    "entity": "ent_country_holding_llc",
    "funds": []
   },
   {
-   "key": "prop_4547_s_union_st",
-   "code": null,
+   "key": "p0000055",
+   "code": "p0000055",
    "name": "4547 S Union St",
    "entity": "ent_country_holdings_2_llc",
    "funds": []
@@ -1354,64 +1356,64 @@ declare
    "funds": []
   },
   {
-   "key": "prop_4848_n_sheridan_rd",
-   "code": null,
+   "key": "p0000277",
+   "code": "p0000277",
    "name": "4848 N Sheridan Rd",
    "entity": "ent_country_holdings_2_llc",
    "funds": []
   },
   {
-   "key": "prop_6232_6238_n_broadway_ave",
-   "code": null,
+   "key": "p0000020",
+   "code": "p0000020",
    "name": "6232 - 6238 N Broadway Ave",
    "entity": "ent_country_holdings_2_llc",
    "funds": []
   },
   {
-   "key": "prop_4400_n_clark_st",
-   "code": null,
+   "key": "p0000412",
+   "code": "p0000412",
    "name": "4400 N Clark St",
    "entity": "ent_ma_4400_n_clark_llc",
    "funds": []
   },
   {
-   "key": "prop_4400_n_clark_st_residential",
-   "code": null,
+   "key": "p0000405",
+   "code": "p0000405",
    "name": "4400 N Clark St (Residential)",
    "entity": "ent_ma_4400_n_clark_llc",
    "funds": []
   },
   {
-   "key": "prop_2624_w_armitage_avenue",
-   "code": null,
+   "key": "p0000019",
+   "code": "p0000019",
    "name": "2624 W Armitage Avenue",
    "entity": "ent_country_holdings_3_llc",
    "funds": []
   },
   {
-   "key": "prop_1409_e_highway_350",
-   "code": null,
+   "key": "p0000376",
+   "code": "p0000376",
    "name": "1409 E Highway 350",
    "entity": "ent_hero_sj_llc",
    "funds": []
   },
   {
-   "key": "prop_14800_pulaski_rd",
-   "code": null,
+   "key": "p0000408",
+   "code": "p0000408",
    "name": "14800 Pulaski Rd",
    "entity": "ent_ma_14800_pulaski_llc",
    "funds": []
   },
   {
-   "key": "prop_1742_n_bissel",
-   "code": null,
+   "key": "p0000065",
+   "code": "p0000065",
    "name": "1742 N Bissel",
    "entity": "ent_one_earth_holdings_llc",
    "funds": []
   },
   {
-   "key": "prop_3102_belknap_beach_rd",
-   "code": null,
+   "key": "p0000070",
+   "code": "p0000070",
    "name": "3102 Belknap Beach Rd",
    "entity": null,
    "funds": [
@@ -1419,92 +1421,92 @@ declare
    ]
   },
   {
-   "key": "prop_511_south_church_st",
-   "code": null,
+   "key": "p0000407",
+   "code": "p0000407",
    "name": "511 South Church St",
    "entity": "ent_511_s_church_jv_llc",
    "funds": []
   },
   {
-   "key": "prop_5450_wansford_way",
-   "code": null,
+   "key": "p0000027",
+   "code": "p0000027",
    "name": "5450 Wansford Way",
    "entity": "ent_charlie_from_above_llc",
    "funds": []
   },
   {
-   "key": "prop_1539_west_devon_avenue",
-   "code": null,
+   "key": "p0000363",
+   "code": "p0000363",
    "name": "1539 West Devon Avenue",
    "entity": "ent_facet_holdings_llc_1539_devon",
    "funds": []
   },
   {
-   "key": "prop_303_e_kensington_land",
-   "code": null,
+   "key": "p0000031",
+   "code": "p0000031",
    "name": "303 E Kensington + Land",
    "entity": "ent_facet_holdings_llc_kensington_llc",
    "funds": []
   },
   {
-   "key": "prop_38_palazzo",
-   "code": null,
+   "key": "p0000420",
+   "code": "p0000420",
    "name": "38 Palazzo",
    "entity": "ent_mon_ami_alwar_llc",
    "funds": []
   },
   {
-   "key": "prop_1910_w_north_ave_unit_100",
-   "code": null,
+   "key": "p0000005",
+   "code": "p0000005",
    "name": "1910 W North Ave Unit 100",
    "entity": "ent_silent_enterprises_llc",
    "funds": []
   },
   {
-   "key": "prop_820_860_s_wheeling_road",
-   "code": null,
+   "key": "p0000006",
+   "code": "p0000006",
    "name": "820-860 S Wheeling Road",
    "entity": "ent_silent_enterprises_llc",
    "funds": []
   },
   {
-   "key": "prop_15667_15682_w_127th_st",
-   "code": null,
+   "key": "p0000371",
+   "code": "p0000371",
    "name": "15667 - 15682 W. 127th St",
    "entity": "ent_silent_enterprises_llc",
    "funds": []
   },
   {
-   "key": "prop_4425_w_55th_st",
-   "code": null,
+   "key": "p0000011",
+   "code": "p0000011",
    "name": "4425 W 55th St",
    "entity": "ent_silent_holdings_llc",
    "funds": []
   },
   {
-   "key": "prop_5720_w_cermak_road",
-   "code": null,
+   "key": "p0000013",
+   "code": "p0000013",
    "name": "5720 W Cermak Road",
    "entity": "ent_silent_holdings_llc",
    "funds": []
   },
   {
-   "key": "prop_4219_w_cullerton_st",
-   "code": null,
+   "key": "p0000056",
+   "code": "p0000056",
    "name": "4219 W Cullerton St",
    "entity": "ent_silent_holdings_llc",
    "funds": []
   },
   {
-   "key": "prop_4425_w_55th_st_residential",
-   "code": null,
+   "key": "p0000253",
+   "code": "p0000253",
    "name": "4425 W 55th St - Residential",
    "entity": "ent_silent_holdings_llc",
    "funds": []
   },
   {
-   "key": "prop_5720_w_cermak_rd_residential",
-   "code": null,
+   "key": "p0000255",
+   "code": "p0000255",
    "name": "5720 W Cermak Rd - Residential",
    "entity": "ent_silent_holdings_llc",
    "funds": []
@@ -1554,17 +1556,33 @@ begin
   -- 4. Properties and their owning LLC. A property with no LLC yet links straight
   --    to its fund (fundIds) and keeps the LLC blank. A property the list puts under
   --    two LLCs gets neither an LLC nor a fund until Ray confirms it.
+  --    Each property is matched by its Yardi property code (P code), the unique id.
+  --    A name is used only for a property that has no P code in the list yet, and only
+  --    to find a record that has no P code either.
   for x in select * from jsonb_array_elements(p->'properties') loop
     rid := null;
     select coalesce(jsonb_agg(fmap->>k), '[]'::jsonb) into links from jsonb_array_elements_text(x->'funds') k;
-    select id into rid from public.records
-      where table_name = 'properties'
-        and (lower(data->>'masterListName') = lower(x->>'name')
-             or (x->>'code' is not null and (id = x->>'code' or lower(data->>'code') = x->>'code'))
-             or lower(trim(data->>'name')) = lower(x->>'name'))
-      order by (lower(data->>'masterListName') = lower(x->>'name')) is true desc,
-               (id = coalesce(x->>'code', '')) desc
-      limit 1;
+    if x->>'code' is not null then
+      select id into rid from public.records
+        where table_name = 'properties'
+          and (lower(id) = lower(x->>'code') or lower(trim(data->>'code')) = lower(x->>'code'))
+        order by (lower(id) = lower(x->>'code')) desc
+        limit 1;
+      -- First run after codes were added: the record may still be keyed by name, with no code.
+      if rid is null then
+        select id into rid from public.records
+          where table_name = 'properties' and coalesce(trim(data->>'code'), '') = ''
+            and (lower(data->>'masterListName') = lower(x->>'name') or lower(trim(data->>'name')) = lower(x->>'name'))
+          order by (lower(data->>'masterListName') = lower(x->>'name')) is true desc
+          limit 1;
+      end if;
+    else
+      select id into rid from public.records
+        where table_name = 'properties' and coalesce(trim(data->>'code'), '') = ''
+          and (lower(data->>'masterListName') = lower(x->>'name') or lower(trim(data->>'name')) = lower(x->>'name'))
+        order by (lower(data->>'masterListName') = lower(x->>'name')) is true desc
+        limit 1;
+    end if;
     rid := coalesce(rid, x->>'key');
     insert into public.records (table_name, id, data)
       values ('properties', rid, jsonb_build_object('id', rid, 'code', coalesce(x->>'code', ''), 'name', x->>'name',
@@ -1577,6 +1595,37 @@ begin
                  || case when coalesce(public.records.data->>'code', '') = '' and x->>'code' is not null
                          then jsonb_build_object('code', x->>'code') else '{}'::jsonb end,
           updated_at = now();
+  end loop;
+
+  -- 4b. One record per P code. If an earlier run made a record by name (no P code) and
+  --     the P-code record now exists too, fold the old one into the P-code record:
+  --     its details fill blanks, and units, tenants, leasing and statements move over.
+  for x in select * from jsonb_array_elements(p->'properties') where value->>'code' is not null loop
+    select id into rid from public.records
+      where table_name = 'properties' and (lower(id) = lower(x->>'code') or lower(trim(data->>'code')) = lower(x->>'code'))
+      order by (lower(id) = lower(x->>'code')) desc limit 1;
+    continue when rid is null;
+    for prev in select to_jsonb(r) from public.records r
+        where r.table_name = 'properties' and r.id <> rid and coalesce(trim(r.data->>'code'), '') = ''
+          and (lower(r.data->>'masterListName') = lower(x->>'name') or lower(trim(r.data->>'name')) = lower(x->>'name')) loop
+      update public.records t
+        set data = (select coalesce(jsonb_object_agg(k, v), '{}'::jsonb) from jsonb_each(prev->'data') d(k, v) where coalesce(v #>> '{}', '') <> '')
+                   || (select coalesce(jsonb_object_agg(k, v), '{}'::jsonb) from jsonb_each(t.data) d(k, v) where coalesce(v #>> '{}', '') <> '')
+                   || jsonb_build_object('id', rid, 'code', x->>'code'),
+            updated_at = now()
+        where t.table_name = 'properties' and t.id = rid;
+      update public.records set data = jsonb_set(data, '{propertyId}', to_jsonb(rid)), updated_at = now()
+        where table_name <> 'properties' and data->>'propertyId' = prev->>'id';
+      if to_regclass('public.property_balance_sheet') is not null then
+        update public.property_balance_sheet a set property_id = rid where a.property_id = prev->>'id'
+          and not exists (select 1 from public.property_balance_sheet b where b.property_id = rid and b.period = a.period and b.account = a.account);
+        update public.property_income_statement a set property_id = rid where a.property_id = prev->>'id'
+          and not exists (select 1 from public.property_income_statement b where b.property_id = rid and b.period = a.period and b.account = a.account);
+        update public.property_monthly_statement a set property_id = rid where a.property_id = prev->>'id'
+          and not exists (select 1 from public.property_monthly_statement b where b.property_id = rid and b.period = a.period and b.account = a.account);
+      end if;
+      delete from public.records where table_name = 'properties' and id = prev->>'id';
+    end loop;
   end loop;
 
   -- 5. Family Holdings: LLCs only for now (how its properties split is not known yet).
