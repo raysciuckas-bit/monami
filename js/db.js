@@ -145,10 +145,12 @@ function scheduleLiveRender() {
 const SHARED = !!(window.MONAMI_CONFIG && window.MONAMI_CONFIG.supabaseUrl && window.MONAMI_CONFIG.supabaseAnonKey && window.supabase);
 
 /* Property types are a fixed list. Anything else (Yardi or a file) is mapped onto it; the original text is kept in typeSource. */
-const PROP_TYPES = ["Commercial", "Residential", "Land", "Mixed"];
+const PROP_TYPES = ["Commercial", "Residential", "CHA", "Association", "Land", "Mixed"];
 function normPropType(v) {
   const t = String(v || "").trim().toLowerCase(); if (!t) return "";
   const hit = PROP_TYPES.find(x => x.toLowerCase() === t); if (hit) return hit;
+  // Portfolio Playbook "Grouping" codes
+  const grp = { co: "Commercial", re: "Residential", "co/re": "Mixed", "re/co": "Mixed", associations: "Association" }[t]; if (grp) return grp;
   if (/mixed/.test(t)) return "Mixed";
   if (/\bland\b|\blots?\b|acre|vacant land|parcel/.test(t)) return "Land";
   if (/resid|multi.?family|apartment|single.?family|\bsfr\b|duplex|triplex|fourplex|condo|town ?home|\bhomes?\b|mobile|manufactured/.test(t)) return "Residential";

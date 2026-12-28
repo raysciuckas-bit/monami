@@ -307,7 +307,7 @@ FULL.property = id => {
   let body = "";
   if (t.cur === "overview") {
     body = `<div class="two-col"><div>${card("Property", `<div class="info-grid">
-        ${info("Code", esc(p.code))}${info("Status", statusBadge(p.status))}${info("Address", esc(p.address))}${info("City / State / Zip", esc([p.city, p.state, p.zip].filter(Boolean).join(", ")))}
+        ${info("Code", esc(p.code))}${info("Status", statusBadge(p.status))}${info("Address", esc(p.address))}<div class="info-split">${info("City", esc(p.city || "—"))}${info("State", esc(p.state || "—"))}${info("Zip", esc(p.zip || "—"))}</div>
         ${info("Type", esc(p.type))}${info("Total Area", num(+p.totalArea || s.area) + " SF")}${info("Spaces", p.spaces != null ? num(p.spaces) : "—")}${info("Market", esc(p.market || "—"))}
         ${info("Entity", p.entityId ? nameLink("entity", p.entityId, REL.entityOf(p)?.name) : "—")}${info("Fund", REL.fundsOfProperty(p).map(f => nameLink("fund", f.id, f.name)).join(", ") || "—")}
         ${info("Asset Manager", esc(REL.userName(p.assetManagerId)))}${info("Property Manager", esc(REL.userName(p.propertyManagerId)))}
