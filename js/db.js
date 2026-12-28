@@ -232,6 +232,9 @@ const REL = {
   fundsOfProperty: p => p.entityId ? REL.fundsOfEntity(REL.entityOf(p)) : (p.fundIds || []).map(id => DB.get("funds", id)).filter(Boolean),
   fundNames: p => REL.fundsOfProperty(p).map(f => f.name).join(", "),
   unitsOf: pid => DB.where("units", u => u.propertyId === pid),
+  // Unit count shown on property list and profile: unit records when loaded, else the count
+  // saved on the property (Yardi "Spaces" / Playbook "# of Units").
+  unitCount(p) { const n = REL.unitsOf(p.id).length; return n || (p.spaces != null && p.spaces !== "" ? +p.spaces : null); },
   tenantsOf: pid => DB.where("tenants", t => t.propertyId === pid),
   tenantOfUnit: u => DB.all("tenants").find(t => t.propertyId === u.propertyId && norm(t.suite) === norm(u.unit) && isActiveLease(t)),
   arOfTenant: t => DB.all("arAging").filter(a => (t.code && a.tenantCode === t.code) || (!a.tenantCode && a.tenantName === t.name && a.propertyId === t.propertyId)),
