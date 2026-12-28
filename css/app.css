@@ -402,3 +402,11 @@ table { border-spacing:0; width:100%; }
   .fs-pin .tabs { margin-bottom:0; }
   .fs-scroll { flex:1; min-height:0; overflow:auto; margin:0 -32px; padding:22px 32px 40px; container-type:size; }
 }
+
+/* Property list: "!" when required fields are missing; hover lists them. */
+td.flag, th.flag { width:28px; padding-left:0; padding-right:8px; text-align:right; }
+.miss-flag { position:relative; display:inline-flex; align-items:center; justify-content:center; width:18px; height:18px; border-radius:50%;
+  background:var(--gold, #CE8329); color:#fff; font-size:12px; font-weight:700; line-height:1; cursor:default; }
+/* Hover tip for any [data-tip] element; placed by ui.js so tables and cards don't clip it. */
+.tip { position:fixed; z-index:500; max-width:260px; padding:6px 10px; border-radius:6px; background:#28354F; color:#fff;
+  font-size:12px; font-weight:500; line-height:1.4; pointer-events:none; box-shadow:0 4px 12px rgba(0,0,0,.18); }
