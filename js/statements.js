@@ -187,30 +187,32 @@ function propertyFinancialsTab(id) {
     if (FIN.periods("property", [id]).length) return `${setup}<div class="toolbar"><span class="hint">From an earlier upload. Add the Yardi financial package to see the Balance Sheet, Income Statement and Trailing 12.</span><div class="page-actions">${upload}</div></div>` + financialStatement("property", [id], "property");
     return `${setup}<div class="empty">No financial statements yet.${admin ? ` Add this property's Yardi financial package to load its Balance Sheet, Income Statement and Trailing 12.<div style="margin-top:14px">${upload}</div>` : ""}</div>`;
   }
-  const tab = STMT_TABLES[s.tab] ? s.tab : "balance", totals = !!s.totals, rows = d[tab], months = stmtMonths(rows);
-  const nav = `<div class="seg">${[["balance", "Balance Sheet"], ["income", "Income Statement"], ["monthly", "Trailing 12 Months"]].map(([k, l]) => `<button class="${tab === k ? "on" : ""}" onclick="setStmt('tab','${k}')">${l}</button>`).join("")}</div>`;
+  // Everything on one page: Balance Sheet beside the Income Statement for the chosen month, then the months side by side.
+  const totals = !!s.totals, months = stmtMonths([...d.balance, ...d.income]), month = months.includes(s.month) ? s.month : months[months.length - 1];
+  const of = rows => rows.filter(r => r.period === month).sort((a, b) => a.account.localeCompare(b.account)), bs = of(d.balance), is = of(d.income);
+  const book = [...d.balance, ...d.income, ...d.monthly].find(r => r.book)?.book, basis = book ? `<span class="hint">${esc(book)} basis</span>` : "";
   const detail = `<div class="seg">${[[false, "Detail"], [true, "Totals only"]].map(([k, l]) => `<button class="${totals === k ? "on" : ""}" onclick="setStmt('totals',${k})">${l}</button>`).join("")}</div>`;
-  const bar = picker => `<div class="toolbar">${nav}${picker}<div class="page-actions">${detail}${upload}</div></div>`;
-  const book = rows.find(r => r.book)?.book, basis = book ? ` · ${esc(book)} basis` : "";
-  if (!months.length) return bar("") + `<div class="empty">This statement hasn't been loaded for this property yet.</div>`;
-
-  if (tab === "monthly") {
-    const years = [...new Set(months.map(m => m.slice(0, 4)))].reverse();
-    const views = [["12", "Last 12 months"], ...years.map(y => [y, `Calendar year ${y}`]), ...(months.length > 12 ? [["all", `All ${months.length} months`]] : [])];
-    const view = views.some(v => v[0] === s.range) ? s.range : "12";
-    const show = view === "12" ? months.slice(-12) : view === "all" ? months : months.filter(m => m.startsWith(view));
-    const lines = pivotMonths(rows, show), span = show.length > 1 ? `${fmtPeriod(show[0])} to ${fmtPeriod(show[show.length - 1])}` : fmtPeriod(show[0]);
-    return bar(select(views, view, "setStmt('range',this.value)")) + stmtCards(lines, r => r.total, `${show.length} month${show.length > 1 ? "s" : ""}`)
-      + card(`${view === "12" ? "Trailing 12 Months" : "Monthly Statement"} · ${span}`, stmtTable([...show.map(m => fmtPeriod(m).replace(" ", "<br>")), "Total"], lines, r => show.map(m => acctCell(r.v[m] || 0)).join("") + acctCell(r.total, "tot"), totals, "wide"),
-        `<span class="hint">${months.length} month${months.length > 1 ? "s" : ""} on file${basis}</span>`);
-  }
-  const month = months.includes(s.month) ? s.month : months[months.length - 1];
-  const picker = select([...months].reverse().map(m => [m, fmtPeriod(m)]), month, "setStmt('month',this.value)");
-  const lines = rows.filter(r => r.period === month).sort((a, b) => a.account.localeCompare(b.account)), hint = `<span class="hint">${esc(book || "")}${book ? " basis" : ""}</span>`;
-  if (tab === "balance") return bar(picker) + card(`Balance Sheet · ${fmtPeriod(month)}`, stmtTable(["Balance"], lines, r => acctCell(r.amount), totals), hint);
+  const none = what => `<div class="empty">No ${what} on file${month ? " for " + fmtPeriod(month) : ""}.</div>`;
   const pct = v => `<td class="r hint">${v == null || v === "" ? "" : (+v).toFixed(1) + "%"}</td>`;
-  return bar(picker) + stmtCards(lines, r => +r.ytd_amount || 0, "Year to date")
-    + card(`Income Statement · ${fmtPeriod(month)}`, stmtTable([fmtPeriod(month), "%", "Year to date", "%"], lines, r => acctCell(r.month_amount) + pct(r.month_pct) + acctCell(r.ytd_amount) + pct(r.ytd_pct), totals), hint);
+  return `<div class="toolbar">${months.length ? `<span class="hint">Month</span>${select([...months].reverse().map(m => [m, fmtPeriod(m)]), month, "setStmt('month',this.value)")}` : ""}<div class="page-actions">${detail}${upload}</div></div>
+    ${is.length ? stmtCards(is, r => +r.ytd_amount || 0, "Year to date") : ""}
+    <div class="stmt-pair mb">
+      ${card(`Balance Sheet${month ? " · " + fmtPeriod(month) : ""}`, bs.length ? stmtTable(["Balance"], bs, r => acctCell(r.amount), totals) : none("balance sheet"), basis)}
+      ${card(`Income Statement${month ? " · " + fmtPeriod(month) : ""}`, is.length ? stmtTable(["Month", "%", "Year to date", "%"], is, r => acctCell(r.month_amount) + pct(r.month_pct) + acctCell(r.ytd_amount) + pct(r.ytd_pct), totals) : none("income statement"), basis)}
+    </div>
+    ${monthlyCard(d.monthly, s.range, totals)}`;
+}
+/* Trailing 12: the latest 12 months by default, or a calendar year, or everything on file. */
+function monthlyCard(rows, range, totals) {
+  const months = stmtMonths(rows); if (!months.length) return card("Trailing 12 Months", `<div class="empty">No monthly statement on file.</div>`);
+  const years = [...new Set(months.map(m => m.slice(0, 4)))].reverse();
+  const views = [["12", "Last 12 months"], ...years.map(y => [y, `Calendar year ${y}`]), ...(months.length > 12 ? [["all", `All ${months.length} months`]] : [])];
+  const view = views.some(v => v[0] === range) ? range : "12";
+  const show = view === "12" ? months.slice(-12) : view === "all" ? months : months.filter(m => m.startsWith(view));
+  const span = show.length > 1 ? `${fmtPeriod(show[0])} to ${fmtPeriod(show[show.length - 1])}` : fmtPeriod(show[0]);
+  return card(`${view === "12" ? "Trailing 12 Months" : "Monthly Statement"} · ${span}`,
+    stmtTable([...show.map(m => fmtPeriod(m).replace(" ", "<br>")), "Total"], pivotMonths(rows, show), r => show.map(m => acctCell(r.v[m] || 0)).join("") + acctCell(r.total, "tot"), totals, "wide"),
+    `<div class="toolbar" style="margin:0"><span class="hint">${months.length} month${months.length > 1 ? "s" : ""} on file</span>${select(views, view, "setStmt('range',this.value)")}</div>`);
 }
 /* "+ Add month" on a property opens the normal upload check on Data Uploads. */
 async function addStatementMonth(files) {
