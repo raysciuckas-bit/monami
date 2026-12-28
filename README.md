@@ -60,8 +60,9 @@ Each database also has a CSV template on the Data Uploads page.
 - Tenants and AR link to properties by Yardi property code (`p0000439`) and to each
   other by tenant code (`t0000793`).
 - Financials: accounts 1xxx–3xxx form the balance sheet, 4xxx income, 5xxx–6xxx
-  operating expenses, 7xxx+ interest and other. Fund financials roll up entity trial
-  balances. Distribution waterfall (pref and promote) comes later.
+  operating expenses, 7xxx+ interest and other. Fund and entity
+  Financials add up the statements of the properties under them (each property counted once, in full).
+  Trial balances loaded for an entity itself show separately under Entity Ledger. Distribution waterfall (pref and promote) comes later.
 
 ## Files
 

@@ -5,7 +5,7 @@
 
 /* ---------- Shared pieces ---------- */
 function tabs(key, list) {
-  const cur = state.tab?.[key] || list[0][0];
+  const want = state.tab?.[key], cur = list.some(x => x[0] === want) ? want : list[0][0];
   return { cur, html: `<div class="tabs">${list.map(([k, l]) => `<button class="${cur === k ? "on" : ""}" onclick="state.tab={...(state.tab||{}),'${key}':'${k}'};render()">${esc(l)}</button>`).join("")}</div>` };
 }
 
@@ -115,11 +115,14 @@ function toggleFundSel(id) { const s = new Set(state.fundSel || []); s.has(id) ?
 function entitiesOfFunds(ids) { const m = new Map(); ids.forEach(id => REL.entitiesOfFund(id).forEach(e => m.set(e.id, e))); return [...m.values()]; }
 function propertiesOfFunds(ids) { const m = new Map(); ids.forEach(id => REL.propertiesOfFund(id).forEach(p => m.set(p.id, p))); return [...m.values()]; }
 function pctLabel(e, fundId) { const l = REL.fundLinks(e).find(x => x.fundId === fundId); return l?.pct != null ? ` · ${pct(l.pct)} owned` : ""; }
+const hasLedger = ents => { const ids = new Set(ents.map(e => e.id)); return DB.all("entityFinancials").some(r => ids.has(r.ownerId)); };
+/* Properties of an entity and of every entity under it. */
+function propertiesUnderEntity(id, seen = new Set()) { if (seen.has(id)) return []; seen.add(id); return [...REL.propertiesOfEntity(id), ...DB.where("entities", c => c.parentEntityId === id).flatMap(c => propertiesUnderEntity(c.id, seen))]; }
 FULL.fund = id => {
   const ids = String(id).split("|"), funds = ids.map(x => DB.get("funds", x)).filter(Boolean); if (!funds.length) return "";
   const f = funds.length === 1 ? funds[0] : { name: funds.map(x => x.name).join(" + "), type: `${funds.length} funds combined` };
   const ents = entitiesOfFunds(ids), props = propertiesOfFunds(ids), r = M.rollup(props);
-  const t = tabs("fund", [["overview", "Hierarchy"], ["properties", "Properties"], ["fin", "Financials"], ["ar", "Collections AR"]]);
+  const t = tabs("fund", [["overview", "Hierarchy"], ["properties", "Properties"], ["fin", "Financials"], ...(hasLedger(ents) ? [["ledger", "Entity Ledgers"]] : []), ["ar", "Collections AR"]]);
   let body = "";
   if (t.cur === "overview") {
     const tree = ents.filter(e => !e.parentEntityId || !ents.some(x => x.id === e.parentEntityId));
@@ -128,9 +131,10 @@ FULL.fund = id => {
       ...ents.filter(c => c.parentEntityId === e.id).flatMap(c => rowsFor(c, depth + 1))];
     body = card("Fund → Entity → Property", `<div class="data-table"><table><thead><tr><th>Name</th><th>Code</th><th class="r">Props / Occ.</th><th class="r">Rent</th><th class="r">Value</th></tr></thead><tbody>${tree.flatMap(e => rowsFor(e, 0)).join("")}</tbody></table></div>`);
   } else if (t.cur === "properties") body = card("Properties", table(propCols({ noFund: true, ar: true }), props, "property"));
-  else if (t.cur === "fin") body = `<div class="notice">Fund financials roll up the entity trial balances on file for each entity in this fund. Distribution waterfall (pref and promote) will be added later.</div>` + financialStatement("entity", ents.map(e => e.id), "entity");
+  else if (t.cur === "fin") body = rollupFinancials(props, true);
+  else if (t.cur === "ledger") body = `<div class="notice mb">Trial balances loaded for the entities themselves. They are not part of the Financials tab, which adds up the properties.</div>` + financialStatement("entity", ents.map(e => e.id), "entity");
   else body = arTable(props.flatMap(p => REL.arOfProperty(p.id)));
-  return fullScreen(esc(f.name), esc(f.type || "Fund"), portfolioStatCards(r) + t.html + body, AUTH.canEdit("funds") && funds.length === 1 ? `<button class="btn" onclick="editFund('${esc(id)}')">Edit</button>` : "");
+  return fullScreen(esc(f.name), esc(f.type || "Fund"), `<div class="fs-pin">${portfolioStatCards(r)}${t.html}</div><div class="fs-scroll">${body}</div>`, AUTH.canEdit("funds") && funds.length === 1 ? `<button class="btn" onclick="editFund('${esc(id)}')">Edit</button>` : "");
 };
 function editFund(id) {
   const f = id ? DB.get("funds", id) : {};
@@ -170,12 +174,12 @@ PREVIEW.entity = id => {
 FULL.entity = id => {
   const e = DB.get("entities", id); if (!e) return "";
   const props = REL.propertiesOfEntity(id), r = M.rollup(props);
-  const t = tabs("entity", [["properties", "Properties"], ["fin", "Financials"], ["propfin", "Property Roll-up"], ["ar", "Collections AR"]]);
+  const t = tabs("entity", [["properties", "Properties"], ["fin", "Financials"], ...(hasLedger([e]) ? [["ledger", "Entity Ledger"]] : []), ["ar", "Collections AR"]]);
   const funds = REL.fundsOfEntity(e);
   let body = `<div class="info-grid cols-4 mb">${info("Fund(s)", funds.map(f => nameLink("fund", f.id, f.name) + pctLabel(e, f.id)).join("<br>") || "—")}${info("Parent Entity", e.parentEntityId ? nameLink("entity", e.parentEntityId, DB.get("entities", e.parentEntityId)?.name) : "—")}${info("Yardi Code", esc(e.code || "—"))}${info("Child Entities", DB.where("entities", c => c.parentEntityId === id).map(c => nameLink("entity", c.id, c.name)).join("<br>") || "—")}</div>` + t.html;
   if (t.cur === "properties") body += card("Properties", table(propCols({ noEntity: true, noFund: true, ar: true }), props, "property"));
-  else if (t.cur === "fin") body += financialStatement("entity", [id], "entity");
-  else if (t.cur === "propfin") body += financialStatement("property", props.map(p => p.id), "property");
+  else if (t.cur === "fin") { const all = propertiesUnderEntity(id); body += rollupFinancials(all, all.length > props.length); }
+  else if (t.cur === "ledger") body += financialStatement("entity", [id], "entity");
   else body += arTable(props.flatMap(p => REL.arOfProperty(p.id)));
   return fullScreen(esc(e.name), "Entity", portfolioStatCards(r) + body, AUTH.canEdit("entities") ? `<button class="btn" onclick="editEntity('${esc(id)}')">Edit</button>` : "");
 };

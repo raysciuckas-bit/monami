@@ -62,7 +62,8 @@ language sql stable security definer set search_path = public as $$
   )
 $$;
 
--- Users who can see Properties read the statements; only Admins load or remove them.
+-- Users who can see Properties, Entities or Funds read the statements (entity and fund financials add up
+-- the properties); only Admins load or remove them.
 do $$
 declare t text;
 begin
@@ -71,7 +72,7 @@ begin
     execute format('revoke all on public.%I from anon', t);
     execute format('grant select, insert, update, delete on public.%I to authenticated', t);
     execute format('drop policy if exists "property viewers read" on public.%I', t);
-    execute format('create policy "property viewers read" on public.%I for select to authenticated using ((select public.can_view(array[''properties''])))', t);
+    execute format('create policy "property viewers read" on public.%I for select to authenticated using ((select public.can_view(array[''properties'',''entities'',''funds''])))', t);
     execute format('drop policy if exists "admins write" on public.%I', t);
     execute format('create policy "admins write" on public.%I for all to authenticated using ((select public.is_admin())) with check ((select public.is_admin()))', t);
   end loop;
