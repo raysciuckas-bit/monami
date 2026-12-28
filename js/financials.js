@@ -222,7 +222,7 @@ const PROP_COLS = {
   state: { h: "State", cls: "nw", r: p => esc(p.state || "—") },
   zip: { h: "Zip", r: p => esc(p.zip || "—") },
   type: { h: "Type", cls: "nw", r: p => esc(p.type || "—") },
-  units: { h: "Units", cls: "r", r: p => { const n = REL.unitsOf(p.id).length; return n ? num(n) : "—"; } },
+  units: { h: "Units", cls: "r", r: p => { const n = REL.unitCount(p); return n != null ? num(n) : "—"; } },
   area: { h: "Total Area (SF)", cls: "r", r: p => { const a = +p.totalArea || M.propertyStats(p).area; return a ? num(a) : "—"; } },
   vacantArea: { h: "Vacant (SF)", cls: "r", r: p => { const s = M.propertyStats(p); return s.occupancy == null ? "—" : num(s.vacantArea); } },
   occupancy: { h: "Occupancy", cls: "r", r: p => { const o = M.propertyStats(p).occupancy; return `<span style="${o != null && o < .7 ? "color:var(--bad);font-weight:700" : ""}">${pct(o)}</span>`; } },
@@ -308,7 +308,7 @@ FULL.property = id => {
   if (t.cur === "overview") {
     body = `<div class="two-col"><div>${card("Property", `<div class="info-grid">
         ${info("Code", esc(p.code))}${info("Status", statusBadge(p.status))}${info("Address", esc(p.address))}<div class="info-split">${info("City", esc(p.city || "—"))}${info("State", esc(p.state || "—"))}${info("Zip", esc(p.zip || "—"))}</div>
-        ${info("Type", esc(p.type))}${info("Total Area", num(+p.totalArea || s.area) + " SF")}${info("Spaces", p.spaces != null ? num(p.spaces) : "—")}${info("Market", esc(p.market || "—"))}
+        ${info("Type", esc(p.type))}${info("Total Area", num(+p.totalArea || s.area) + " SF")}${info("Units", REL.unitCount(p) != null ? num(REL.unitCount(p)) : "—")}${info("Market", esc(p.market || "—"))}
         ${info("Entity", p.entityId ? nameLink("entity", p.entityId, REL.entityOf(p)?.name) : "—")}${info("Fund", REL.fundsOfProperty(p).map(f => nameLink("fund", f.id, f.name)).join(", ") || "—")}
         ${info("Asset Manager", esc(REL.userName(p.assetManagerId)))}${info("Property Manager", esc(REL.userName(p.propertyManagerId)))}
         ${info("Purchase Price", money(p.purchasePrice))}${info("Appraised Value", money(p.appraisedValue))}${info("Appraisal Date", fmtDate(p.appraisalDate))}${info("Listing", listingBadge(M.listingType(p)) || "Not listed")}</div>`)}</div>
@@ -337,6 +337,7 @@ function editProperty(id) {
     { k: "name", label: "Name", value: p.name, span: 2 }, { k: "address", label: "Address", value: p.address, span: 2 },
     { k: "city", label: "City", value: p.city }, { k: "state", label: "State", value: p.state }, { k: "zip", label: "Zip", value: p.zip },
     { k: "type", label: "Type", type: "select", options: [["", "— Select —"], ...PROP_TYPES], value: normPropType(p.type) }, { k: "totalArea", label: "Total area (SF)", type: "number", value: p.totalArea },
+    { k: "spaces", label: "Units", type: "number", value: p.spaces },
     { k: "entityId", label: "Owning entity", type: "select", options: [["", "— None —"], ...DB.all("entities").map(e => [e.id, e.name]).sort((a, b) => a[1].localeCompare(b[1]))], value: p.entityId },
     { k: "fundId", label: "Fund (only when no owning entity)", type: "select", options: [["", "— None —"], ...DB.all("funds").map(f => [f.id, f.name]).sort((a, b) => a[1].localeCompare(b[1]))], value: (p.fundIds || [])[0] },
     { k: "assetManagerId", label: "Asset manager", type: "select", options: userOptions(), value: p.assetManagerId },
