@@ -17,6 +17,13 @@ let state = {
   f: {},               // per-page filters, e.g. state.f.properties = {fund:"", type:""}
   showAR: {},          // optional AR view per screen
 };
+/* A refresh keeps the user where they were: the page, an open full view, filters, tabs and views.
+   Kept per browser tab (sessionStorage), so a new tab or a sign-in link still starts on the Dashboard. */
+const VIEW_KEYS = ["page", "full", "f", "tab", "propView", "showAR", "finPeriod", "stmt", "actFilter", "navOpen", "sidebarOpen", "fundSel", "propSel"];
+try { Object.assign(state, JSON.parse(sessionStorage.getItem("monami-view") || "{}")); } catch (e) {}
+function saveView() {
+  try { sessionStorage.setItem("monami-view", JSON.stringify(Object.fromEntries(VIEW_KEYS.filter(k => state[k] !== undefined).map(k => [k, state[k]])))); } catch (e) {}
+}
 function setState(p) { Object.assign(state, p); render(); }
 function setF(page, k, v) { state.f[page] = { ...(state.f[page] || {}), [k]: v }; render(); }
 const F = page => state.f[page] || {};
@@ -332,6 +339,7 @@ function render() {
     ${s.preview && PREVIEW[s.preview.kind] ? `<div class="overlay" onclick="if(event.target===this)setState({preview:null})">${kindAllowed(s.preview.kind) ? PREVIEW[s.preview.kind](s.preview.id) : popup("No access", "", noAccessText(s.preview.kind))}</div>` : ""}
     ${s.modal ? renderModal(s.modal) : ""}`;
   document.querySelector(".sidebar nav").scrollTop = navTop;
+  saveView();
   if (focus === "gsearch") { const i = document.getElementById("gsearch"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
 }
 document.addEventListener("keydown", e => {
