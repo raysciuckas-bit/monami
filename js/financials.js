@@ -327,7 +327,7 @@ FULL.property = id => {
   else if (t.cur === "fin") body = propertyFinancialsTab(id);
   else body = arTable(REL.arOfProperty(id), false);
   return fullScreen(`${esc(p.name)} ${listingBadge(M.listingType(p))}`, `Property · ${esc(p.code || "")}`,
-    `<div class="grid-4 mb">${statCard("Occupancy", pct(s.occupancy), `${num(s.leasedUnits)} of ${num(s.units)} units leased`, null, s.occupancy != null && s.occupancy < .7)}${statCard("Monthly Rent", money(s.rent), "Annualized " + moneyK(s.rent * 12))}${statCard("Vacant Area", num(s.vacantArea) + " SF", num(s.vacantUnits) + " vacant units")}${statCard("AR > 30 days", money(s.ar30), "Total owed " + money(s.arTotal), null, s.ar30 > 0)}</div>` + t.html + body,
+    `<div class="fs-pin"><div class="grid-4 mb">${statCard("Occupancy", pct(s.occupancy), `${num(s.leasedUnits)} of ${num(s.units)} units leased`, null, s.occupancy != null && s.occupancy < .7)}${statCard("Monthly Rent", money(s.rent), "Annualized " + moneyK(s.rent * 12))}${statCard("Vacant Area", num(s.vacantArea) + " SF", num(s.vacantUnits) + " vacant units")}${statCard("AR > 30 days", money(s.ar30), "Total owed " + money(s.arTotal), null, s.ar30 > 0)}</div>` + t.html + `</div><div class="fs-scroll">${body}</div>`,
     admin ? `<button class="btn" onclick="editProperty('${esc(id)}')">Edit</button>` : "");
 };
 function editProperty(id) {
