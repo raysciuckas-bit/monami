@@ -15,7 +15,9 @@ do $mapping$
 declare
   p jsonb := $fm${
  "remove": [
-  "CHA Properties 82+16=98 Properties"
+  "CHA Properties 82+16=98 Properties",
+  "4800 S Wood St",
+  "4800 S Wood St (Residential)"
  ],
  "funds": [
   {
@@ -843,15 +845,22 @@ declare
    "funds": []
   },
   {
-   "key": "prop_1441_1383_aberdeen_ave",
-   "code": null,
+   "key": "p0000358",
+   "code": "p0000358",
    "name": "1441 & 1383 Aberdeen ave",
    "entity": "ent_ph_th_industrial_llc",
    "funds": []
   },
   {
-   "key": "prop_1301_s_wabash_ave",
-   "code": null,
+   "key": "p0000396",
+   "code": "p0000396",
+   "name": "1301 S Wabash ave",
+   "entity": "ent_mapii_1301_wabash_llc",
+   "funds": []
+  },
+  {
+   "key": "p0000451",
+   "code": "p0000451",
    "name": "1301 S Wabash ave",
    "entity": "ent_mapii_1301_wabash_llc",
    "funds": []
@@ -920,8 +929,8 @@ declare
    "funds": []
   },
   {
-   "key": "prop_70_74_grandview_plaza_shopping_center",
-   "code": null,
+   "key": "p0000386",
+   "code": "p0000386",
    "name": "70-74 Grandview Plaza Shopping Center",
    "entity": "ent_mon_ami_grandview_llc",
    "funds": []
@@ -1018,8 +1027,8 @@ declare
    "funds": []
   },
   {
-   "key": "prop_3923_n_ashland_avenue",
-   "code": null,
+   "key": "p0000016",
+   "code": "p0000016",
    "name": "3923 N Ashland Avenue",
    "entity": "ent_holy_key_llc",
    "funds": []
@@ -1130,8 +1139,8 @@ declare
    "funds": []
   },
   {
-   "key": "prop_975_w_college_st",
-   "code": null,
+   "key": "p0000337",
+   "code": "p0000337",
    "name": "975 W College St",
    "entity": "ent_mon_ami_km_llc",
    "funds": []
@@ -1209,8 +1218,15 @@ declare
    "funds": []
   },
   {
-   "key": "prop_1450_w_webster_ave_commercial_residential",
-   "code": null,
+   "key": "p0000010",
+   "code": "p0000010",
+   "name": "1450 W Webster Ave - Commercial & Residential",
+   "entity": "ent_mon_ami_realty_llc",
+   "funds": []
+  },
+  {
+   "key": "p0000251",
+   "code": "p0000251",
    "name": "1450 W Webster Ave - Commercial & Residential",
    "entity": "ent_mon_ami_realty_llc",
    "funds": []
@@ -1244,15 +1260,15 @@ declare
    "funds": []
   },
   {
-   "key": "prop_2630_s_throop",
-   "code": null,
+   "key": "p0000441",
+   "code": "p0000441",
    "name": "2630 S Throop",
    "entity": null,
    "funds": []
   },
   {
-   "key": "prop_301_s_front_st",
-   "code": null,
+   "key": "p0000440",
+   "code": "p0000440",
    "name": "301 S Front St",
    "entity": null,
    "funds": []
@@ -1338,20 +1354,6 @@ declare
    "key": "p0000055",
    "code": "p0000055",
    "name": "4547 S Union St",
-   "entity": "ent_country_holdings_2_llc",
-   "funds": []
-  },
-  {
-   "key": "prop_4800_s_wood_st",
-   "code": null,
-   "name": "4800 S Wood St",
-   "entity": "ent_country_holdings_2_llc",
-   "funds": []
-  },
-  {
-   "key": "prop_4800_s_wood_st_residential",
-   "code": null,
-   "name": "4800 S Wood St (Residential)",
    "entity": "ent_country_holdings_2_llc",
    "funds": []
   },
@@ -1511,6 +1513,16 @@ declare
    "entity": "ent_silent_holdings_llc",
    "funds": []
   }
+ ],
+ "merge": [
+  {
+   "from": "p0000064",
+   "into": "p0000441"
+  },
+  {
+   "from": "p0000241",
+   "into": "p0000440"
+  }
  ]
 }$fm$::jsonb;
   x jsonb; rid text; prev jsonb; links jsonb; ids text[];
@@ -1553,7 +1565,9 @@ begin
       where table_name = 'entities' and id = emap->>(x->>'key');
   end loop;
 
-  -- 4. Properties and their owning LLC. A property with no LLC yet links straight
+  -- 4. Properties and their owning LLC. 1301 S Wabash and 1450 W Webster are one row in the
+  --    Fund Master List but two Yardi properties each (Commercial and Residential): both
+  --    codes are listed and both get the same LLC. A property with no LLC yet links straight
   --    to its fund (fundIds) and keeps the LLC blank. A property the list puts under
   --    two LLCs gets neither an LLC nor a fund until Ray confirms it.
   --    Each property is matched by its Yardi property code (P code), the unique id.
@@ -1578,9 +1592,8 @@ begin
       end if;
       ids := array[coalesce(rid, x->>'key')];
     else
-      -- No P code in the list yet: link every record with this name. Some addresses have two
-      -- Yardi codes in the Playbook (2630 S Throop, 301 S Front St); both get the same LLC,
-      -- whichever of this script and the Playbook import runs first.
+      -- No P code in the list yet: link every record with this name, so the result is the
+      -- same whichever of this script and the Playbook import runs first.
       select coalesce(array_agg(id), '{}') into ids from public.records
         where table_name = 'properties'
           and (lower(data->>'masterListName') = lower(x->>'name') or lower(trim(data->>'name')) = lower(x->>'name'));
@@ -1632,10 +1645,39 @@ begin
     end loop;
   end loop;
 
-  -- 5. Family Holdings: LLCs only for now (how its properties split is not known yet).
+  -- 4c. Old Yardi codes Ray retired (2630 S Throop P0000064, 301 S Front St P0000241):
+  --     fold that record into the current code, then remove it.
+  for x in select * from jsonb_array_elements(p->'merge') loop
+    rid := x->>'into';
+    for prev in select to_jsonb(r) from public.records r
+        where r.table_name = 'properties' and (lower(r.id) = lower(x->>'from') or lower(trim(r.data->>'code')) = lower(x->>'from'))
+          and r.id <> rid loop
+      update public.records t
+        set data = (select coalesce(jsonb_object_agg(k, v), '{}'::jsonb) from jsonb_each(prev->'data') d(k, v) where coalesce(v #>> '{}', '') <> '')
+                   || (select coalesce(jsonb_object_agg(k, v), '{}'::jsonb) from jsonb_each(t.data) d(k, v) where coalesce(v #>> '{}', '') <> '')
+                   || jsonb_build_object('id', rid, 'code', rid),
+            updated_at = now()
+        where t.table_name = 'properties' and t.id = rid;
+      update public.records set data = jsonb_set(data, '{propertyId}', to_jsonb(rid)), updated_at = now()
+        where table_name <> 'properties' and data->>'propertyId' = prev->>'id';
+      if to_regclass('public.property_balance_sheet') is not null then
+        update public.property_balance_sheet a set property_id = rid where a.property_id = prev->>'id'
+          and not exists (select 1 from public.property_balance_sheet b where b.property_id = rid and b.period = a.period and b.account = a.account);
+        update public.property_income_statement a set property_id = rid where a.property_id = prev->>'id'
+          and not exists (select 1 from public.property_income_statement b where b.property_id = rid and b.period = a.period and b.account = a.account);
+        update public.property_monthly_statement a set property_id = rid where a.property_id = prev->>'id'
+          and not exists (select 1 from public.property_monthly_statement b where b.property_id = rid and b.period = a.period and b.account = a.account);
+      end if;
+      delete from public.records where table_name = 'properties' and id = prev->>'id';
+    end loop;
+  end loop;
+
+  -- 5. Properties taken out of the app: the Family Holdings placeholder (its LLCs stay)
+  --    and 4800 S Wood St, which is sold.
   delete from public.records
     where table_name = 'properties'
-      and lower(trim(data->>'name')) in (select lower(v) from jsonb_array_elements_text(p->'remove') v);
+      and (lower(trim(data->>'name')) in (select lower(v) from jsonb_array_elements_text(p->'remove') v)
+           or lower(trim(data->>'masterListName')) in (select lower(v) from jsonb_array_elements_text(p->'remove') v));
 
   -- 6. Remove placeholder LLCs from earlier imports that no longer own anything.
   delete from public.records e
