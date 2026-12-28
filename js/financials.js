@@ -233,6 +233,7 @@ const PROP_COLS = {
   am: { h: "Asset Mgr", cls: "nw", r: p => esc(REL.userName(p.assetManagerId)) },
   pm: { h: "Property Mgr", cls: "nw", r: p => esc(REL.userName(p.propertyManagerId)) },
   status: { h: "Status", cls: "nw", r: p => statusBadge(p.status) },
+  missing: { h: "", cls: "flag", r: p => { const m = propertyMissing(p); return m.length ? `<span class="miss-flag" data-tip="Missing: ${esc(m.join(", "))}" aria-label="Missing: ${esc(m.join(", "))}">!</span>` : ""; } },
   fund: { h: "Fund", cls: "nw", r: p => esc(REL.fundNames(p) || "—") },
   entity: { h: "Entity", cls: "nw", r: p => esc(REL.entityOf(p)?.name || "—") },
   rent: { h: "Monthly Rent", cls: "r", r: p => money(M.propertyStats(p).rent) },
@@ -247,10 +248,10 @@ const PROP_COLS = {
   ar30: { h: "AR > 30", cls: "r", r: p => { const v = M.propertyStats(p).ar30; return `<span style="${v > 0 ? "color:var(--bad);font-weight:700" : ""}">${money(v)}</span>`; } },
 };
 const PROP_VIEWS = {
-  default: { label: "Default", cols: ["code", "address", "city", "state", "type", "units", "area", "occupancy", "am", "pm", "status"] },
-  financial: { label: "Financial", cols: ["code", "address", "city", "state", "type", "area", "rent", "purchasePrice", "appraisedValue", "appraisalDate", "fund", "entity", "status"] },
-  leasing: { label: "Leasing", cols: ["code", "address", "city", "state", "type", "area", "vacantArea", "occupancy", "listing", "leasingRep", "broker", "brokerStart", "brokerExp", "status"] },
-  all: { label: "All", cols: ["code", "address", "city", "state", "zip", "type", "units", "area", "vacantArea", "occupancy", "rent", "am", "pm", "fund", "entity", "purchasePrice", "appraisedValue", "appraisalDate", "listing", "leasingRep", "broker", "brokerExp", "status"] },
+  default: { label: "Default", cols: ["code", "address", "city", "state", "type", "units", "area", "occupancy", "am", "pm", "status", "missing"] },
+  financial: { label: "Financial", cols: ["code", "address", "city", "state", "type", "area", "rent", "purchasePrice", "appraisedValue", "appraisalDate", "fund", "entity", "status", "missing"] },
+  leasing: { label: "Leasing", cols: ["code", "address", "city", "state", "type", "area", "vacantArea", "occupancy", "listing", "leasingRep", "broker", "brokerStart", "brokerExp", "status", "missing"] },
+  all: { label: "All", cols: ["code", "address", "city", "state", "zip", "type", "units", "area", "vacantArea", "occupancy", "rent", "am", "pm", "fund", "entity", "purchasePrice", "appraisedValue", "appraisalDate", "listing", "leasingRep", "broker", "brokerExp", "status", "missing"] },
 };
 /* Admin bulk assignment: tick properties, then assign an asset manager, property manager or leasing rep to all of them. */
 const PROP_ASSIGN = { am: ["assetManagerId", "Asset Manager"], pm: ["propertyManagerId", "Property Manager"], rep: ["leasingRepId", "Leasing Rep"] };
@@ -277,7 +278,7 @@ PAGES.properties = () => {
   if (admin && state.propSel?.length) { const ok = new Set(DB.all("properties").map(p => p.id)); state.propSel = state.propSel.filter(id => ok.has(id)); }
   const nSel = admin ? propSel().length : 0;
   const view = PROP_VIEWS[state.propView] ? state.propView : "default";
-  const cols = [...PROP_VIEWS[view].cols]; if (state.showAR.properties && !cols.includes("ar30")) cols.splice(cols.length - 1, 0, "ar30");
+  const cols = [...PROP_VIEWS[view].cols]; if (state.showAR.properties && !cols.includes("ar30")) cols.splice(cols.indexOf("status"), 0, "ar30");
   const chips = [["occBelow", "Occupancy below " + pct(fl.occBelow)], ["arOver30", "AR over 30 days"], ["vacant", "Has vacant space"], ["brokerExp", "Broker expiring within 30 days"], ["noAM", "No asset manager"], ["noEntity", "No entity"]].filter(c => fl[c[0]]);
   return `<div class="toolbar">
       <input placeholder="Filter by address, code, city" value="${esc(fl.q || "")}" onchange="setF('properties','q',this.value)">
@@ -337,22 +338,26 @@ FULL.property = id => {
 function editProperty(id) {
   const p = id ? DB.get("properties", id) : { status: "Active" };
   openForm(id ? "Edit Property" : "Add Property", [
-    { k: "code", label: "Property code", value: p.code }, { k: "status", label: "Status", type: "select", options: ["Active", "Sold"], value: p.status },
-    { k: "name", label: "Name", value: p.name, span: 2 }, { k: "address", label: "Address", value: p.address, span: 2 },
+    { k: "code", label: "Yardi property code *", value: p.code }, { k: "status", label: "Status", type: "select", options: ["Active", "Sold"], value: p.status },
+    { k: "name", label: "Name *", value: p.name, span: 2 }, { k: "address", label: "Property address *", value: p.address, span: 2 },
     { k: "city", label: "City", value: p.city }, { k: "state", label: "State", value: p.state }, { k: "zip", label: "Zip", value: p.zip },
-    { k: "type", label: "Type", type: "select", options: [["", "— Select —"], ...PROP_TYPES], value: normPropType(p.type) }, { k: "totalArea", label: "Total area (SF)", type: "number", value: p.totalArea },
-    { k: "spaces", label: "Units", type: "number", value: p.spaces },
-    { k: "entityId", label: "Owning entity", type: "select", options: [["", "— None —"], ...DB.all("entities").map(e => [e.id, e.name]).sort((a, b) => a[1].localeCompare(b[1]))], value: p.entityId },
-    { k: "fundId", label: "Fund (only when no owning entity)", type: "select", options: [["", "— None —"], ...DB.all("funds").map(f => [f.id, f.name]).sort((a, b) => a[1].localeCompare(b[1]))], value: (p.fundIds || [])[0] },
+    { k: "type", label: "Property type *", type: "select", options: [["", "— Select —"], ...PROP_TYPES], value: normPropType(p.type) }, { k: "totalArea", label: "Total area (SF) *", type: "number", value: p.totalArea },
+    { k: "spaces", label: "Units * (at least 1, except Land)", type: "number", value: p.spaces },
+    { k: "entityId", label: "Owning entity *", type: "select", options: [["", "— None —"], ...DB.all("entities").map(e => [e.id, e.name]).sort((a, b) => a[1].localeCompare(b[1]))], value: p.entityId },
+    { k: "fundId", label: "Fund * (comes from the entity)", type: "select", options: [["", "— None —"], ...DB.all("funds").map(f => [f.id, f.name]).sort((a, b) => a[1].localeCompare(b[1]))], value: (p.fundIds || [])[0] },
     { k: "assetManagerId", label: "Asset manager", type: "select", options: userOptions(), value: p.assetManagerId },
     { k: "propertyManagerId", label: "Property manager", type: "select", options: userOptions(), value: p.propertyManagerId },
-    { k: "purchasePrice", label: "Purchase price", type: "number", value: p.purchasePrice }, { k: "appraisedValue", label: "Appraised value", type: "number", value: p.appraisedValue },
+    { k: "purchasePrice", label: "Purchase price *", type: "number", value: p.purchasePrice }, { k: "appraisedValue", label: "Appraised value", type: "number", value: p.appraisedValue },
     { k: "appraisalDate", label: "Appraisal date", type: "date", value: p.appraisalDate },
   ], v => {
     if (!v.name) { toast("Name is required"); return false; }
     const nid = p.id || (v.code ? v.code.toLowerCase() : undefined);
     v.fundIds = !v.entityId && v.fundId ? [v.fundId] : []; delete v.fundId;
-    DB.upsert("properties", { ...p, ...v, id: nid }); toast("Property saved");
+    const rec = { ...p, ...v, id: nid }, miss = propertyMissing(rec);
+    // A new property must be complete. An existing one can be saved, and the "!" on the list shows what is still missing.
+    if (!p.id && miss.length) { toast("Required: " + miss.join(", ")); return false; }
+    if (!p.id && v.code && DB.get("properties", nid)) { toast("A property with code " + v.code + " already exists"); return false; }
+    DB.upsert("properties", rec); toast(miss.length ? "Property saved. Still missing: " + miss.join(", ") : "Property saved");
   });
 }
 const UNIT_TYPES = ["Retail", "Commercial", "Residential"];

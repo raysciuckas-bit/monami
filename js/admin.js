@@ -121,7 +121,7 @@ function uploadPanel() {
     const p = UP.parsed, taken = new Set(), known = p.properties.filter(x => { const ex = findProperty(x.code) || matchUncodedProperty(x, taken); if (ex) taken.add(ex.id); return ex; }).length;
     return head + `recognized as a Yardi commercial property list.</div><div class="info-grid">${info("Properties", num(p.properties.length))}${info("Already in the app", num(known))}${info("New", num(p.properties.length - known))}${info("LLC rows (saved as entity codes)", num(p.entities.length))}</div>
       ${p.notes.map(n => `<div class="notice bad" style="margin-top:8px">${esc(n)}</div>`).join("")}
-      <div class="hint" style="margin:10px 0">Updates name, Yardi code, address, city, state, zip, market, total area and units. Properties are matched by Yardi code, or by address when the app has no code for them yet; their LLC and fund stay as they are. Vacant area and occupancy in the file are ignored.</div>${uploadButtons()}`;
+      <div class="hint" style="margin:10px 0">Updates name, Yardi code, address, city, state, zip, market, total area and units. Properties are matched by Yardi code, or by address when the app has no code for them yet; their LLC and fund stay as they are. Vacant area and occupancy in the file are ignored. A property not in the app yet is added only when it has every required field (code, address, type, units, total area, purchase price, entity and fund).</div>${uploadButtons()}`;
   }
   if (UP.format === "trialBalance") {
     const t = UP.parsed;
@@ -187,11 +187,19 @@ async function commitUpload() {
     } else {
       const sh = UP.sheets[UP.sheetIdx], raw = rowsToRecords(sh.rows, UP.headerIdx, UP.map, UP.table);
       // Rows are matched to existing records first, so a replace keeps their ids and links.
-      const recs = new Map(); let skipped = 0;
-      for (const r of raw) { const o = RESOLVE[UP.table](r); if (!o) { skipped++; continue; } const saved = DB.upsert(UP.table, o); recs.set(saved.id, saved); }
+      const recs = new Map(), incomplete = []; let skipped = 0;
+      for (const r of raw) {
+        const o = RESOLVE[UP.table](r); if (!o) { skipped++; continue; }
+        // A new property must have every required field; an existing one is updated as before.
+        if (UP.table === "properties" && !(o.id && DB.get("properties", o.id))) {
+          const miss = propertyMissing(o); if (miss.length) { incomplete.push(`${o.code || o.name}: ${miss.join(", ")}`); continue; }
+        }
+        const saved = DB.upsert(UP.table, o); recs.set(saved.id, saved);
+      }
       if (UP.mode === "replace") { delete DB._batch[UP.table]; await DB.commitBatch(); await DB.replaceAll(UP.table, [...recs.values()]); }
       else await DB.commitBatch();
-      msgs = [`${recs.size} ${TABLES[UP.table].toLowerCase()} records imported${UP.mode === "replace" ? " (the database now holds only these)" : ""}.`].concat(skipped ? [`${skipped} rows skipped (missing a name, or the property or entity wasn't found).`] : []);
+      msgs = [`${recs.size} ${TABLES[UP.table].toLowerCase()} records imported${UP.mode === "replace" ? " (the database now holds only these)" : ""}.`].concat(skipped ? [`${skipped} rows skipped (missing a name, or the property or entity wasn't found).`] : [])
+        .concat(incomplete.length ? [`${incomplete.length} new properties not added because required fields are missing: ${incomplete.join("; ")}.`] : []);
     }
     UP = null; DB.reindex(); render();
     setState({ modal: { title: "Import complete", html: msgs.map(m => `<div class="feed-item">${esc(m)}</div>`).join(""), saveLabel: null } });

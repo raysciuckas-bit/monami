@@ -157,6 +157,22 @@ function normPropType(v) {
   if (/retail|office|industr|warehouse|flex|commercial|medical|restaurant|hotel|motel|storage|strip|shopping|auto|bank|church|gas|nnn|net lease|special|daycare|school|garage|parking/.test(t)) return "Commercial";
   return "";
 }
+/* Fields every property must have. Returns short labels of what is missing (empty when complete).
+   Units are required (at least 1) except on Land. Fund comes from the owning entity. */
+function propertyMissing(p) {
+  const miss = [], has = v => v != null && String(v).trim() !== "", pos = v => +v > 0;
+  if (!has(p.code)) miss.push("Yardi code");
+  if (!has(p.address)) miss.push("Address");
+  const type = normPropType(p.type);
+  if (!type) miss.push("Type");
+  if (type !== "Land" && !(REL.unitCount(p) >= 1)) miss.push("Units");
+  if (!pos(p.totalArea)) miss.push("Total area");
+  if (!pos(p.purchasePrice)) miss.push("Purchase price");
+  const e = p.entityId && DB.get("entities", p.entityId);
+  if (!e) miss.push("Entity");
+  if (!REL.fundsOfProperty(p).length) miss.push("Fund");
+  return miss;
+}
 function normPropRow(r) {
   if (!r || r.type == null || PROP_TYPES.includes(r.type)) return r;
   const n = normPropType(r.type); if (r.type && n !== r.type && !r.typeSource) r.typeSource = r.type; r.type = n; return r;

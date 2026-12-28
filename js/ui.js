@@ -346,3 +346,18 @@ document.addEventListener("keydown", e => {
   if (e.key !== "Escape" || (document.getElementById("kc-editor") && !state.modal)) return;   // the editor stays open
   if (state.modal) setState({ modal: null }); else if (state.preview) setState({ preview: null }); else if (state.full) setState({ full: null }); else if (state.search) setState({ search: "" });
 });
+
+/* Hover tips: any element with data-tip shows it in a small box under it (kept inside the window). */
+(function () {
+  let tip = null;
+  document.addEventListener("mouseover", e => {
+    const el = e.target.closest && e.target.closest("[data-tip]");
+    if (!el) { if (tip) { tip.remove(); tip = null; } return; }
+    if (!tip) { tip = document.createElement("div"); tip.className = "tip"; document.body.appendChild(tip); }
+    tip.textContent = el.getAttribute("data-tip");
+    const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+    tip.style.left = Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8)) + "px";
+    tip.style.top = (r.bottom + 6 + h > window.innerHeight ? r.top - h - 6 : r.bottom + 6) + "px";
+  });
+  document.addEventListener("scroll", () => { if (tip) { tip.remove(); tip = null; } }, true);
+})();

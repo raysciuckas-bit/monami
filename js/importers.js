@@ -32,7 +32,7 @@ const FIELDS = {
     ["zip", "Zip", ["zip", "zipcode", "zip code", "property zipcode"]],
     ["type", "Type", ["type", "property type", "asset type"]],
     ["totalArea", "Total Area (SF)", ["total area", "area", "sf", "rentable area"], "num"],
-    ["spaces", "Spaces", ["spaces", "total spaces", "number of spaces"], "num"],
+    ["spaces", "Units", ["units", "# of units", "number of units", "spaces", "total spaces", "number of spaces"], "num"],
     ["market", "Market", ["market"]],
     ["assetManager", "Asset Manager", ["asset manager", "am"]],
     ["propertyManager", "Property Manager", ["property manager", "pm"]],
@@ -233,7 +233,8 @@ const RESOLVE = {
     if (!r.code && !r.name) return null;
     const ex = findProperty(r.code) || findProperty(r.name);
     const o = { ...r, id: ex?.id || (r.code ? r.code.toLowerCase() : undefined), status: r.status || ex?.status || "Active" };
-    if (r.entity) { const e = findEntity(r.entity) || DB.upsert("entities", { name: r.entity, funds: [] }); o.entityId = e.id; }
+    // A new property only links to an entity that already exists; an existing one may add its LLC.
+    if (r.entity) { const e = findEntity(r.entity) || (ex ? DB.upsert("entities", { name: r.entity, funds: [] }) : null); if (e) o.entityId = e.id; }
     o.assetManagerId = r.assetManager ? ensureUser(r.assetManager, "Asset Manager") : ex?.assetManagerId;
     o.propertyManagerId = r.propertyManager ? ensureUser(r.propertyManager, "Property Manager") : ex?.propertyManagerId;
     o.leasingRepId = r.leasingRep ? ensureUser(r.leasingRep, "Leasing Rep") : ex?.leasingRepId;
@@ -292,7 +293,7 @@ async function commitFundMaster(parsed) {
     if (f && !ex.funds.some(l => l.fundId === f.id)) ex.funds.push({ fundId: f.id, pct: null });
     if (ex.funds.length > 1) multi[ex.name] = ex.funds.map(l => DB.get("funds", l.fundId)?.name);
   });
-  let added = 0, updated = 0;
+  let added = 0, updated = 0; const incomplete = [];
   parsed.properties.forEach(p => {
     const e = findEntity(p.entity);
     const ex = (p.code && findProperty(p.code)) || DB.all("properties").find(x => norm(x.name) === norm(p.name));
@@ -300,11 +301,17 @@ async function commitFundMaster(parsed) {
       if (ex.entityId && ex.entityId !== e.id && !multi[e.name]) parsed.notes.push(`"${p.name}" is listed under both ${DB.get("entities", ex.entityId)?.name} and ${e.name}. It stays with ${DB.get("entities", ex.entityId)?.name}; change it on the property if needed.`);
       ex.entityId = ex.entityId || e.id; if (p.code && !ex.code) ex.code = p.code; updated++;
     }
-    else { DB.upsert("properties", { id: p.code || undefined, code: p.code || "", name: p.name, address: p.name, status: "Active", entityId: e.id }); added++; }
+    else {
+      // The Fund Master List has no type, units, area or price, so a property that isn't in the app yet is listed, not added.
+      const miss = propertyMissing({ code: p.code || "", address: p.name, entityId: e.id });
+      if (miss.length) { incomplete.push(`${p.name}${p.code ? " (" + p.code + ")" : ""}`); return; }
+      DB.upsert("properties", { id: p.code || undefined, code: p.code || "", name: p.name, address: p.name, status: "Active", entityId: e.id }); added++;
+    }
   });
   await DB.replaceAll("entities", DB.all("entities")); await DB.replaceAll("properties", DB.all("properties"));
   const msgs = [`${parsed.funds.length} funds, ${new Set(parsed.entities.map(e => e.name)).size} entities, ${added} properties added, ${updated} matched to existing.`];
   Object.entries(multi).forEach(([n, fs]) => msgs.push(`"${n}" appears under ${fs.join(" and ")}. It shows in both funds. Ownership % can be added later on the Entities page.`));
+  if (incomplete.length) msgs.push(`Not in the app yet, so not added (a new property needs its code, type, units, area and purchase price): ${incomplete.join(", ")}.`);
   return msgs.concat(parsed.notes);
 }
 
@@ -398,13 +405,14 @@ function matchUncodedProperty(p, taken) {
 /* Updates properties by Yardi code (or a matching address) and adds missing ones; other fields are kept. */
 function commitYardiPropertyList(parsed) {
   let added = 0, updated = 0, codes = 0;
-  const unmatched = [], taken = new Set(), newOnes = [];
+  const unmatched = [], taken = new Set(), newOnes = [], incomplete = [];
   parsed.properties.forEach(p => {
     const ex = findProperty(p.code) || matchUncodedProperty(p, taken);
     if (ex) taken.add(ex.id); else newOnes.push(`${p.name} (${p.code})`);
     const o = { ...p }; Object.keys(o).forEach(k => { if (o[k] === "" || o[k] == null) delete o[k]; });
     if (ex) { DB.upsert("properties", { ...o, id: ex.id }); updated++; }
-    else { DB.upsert("properties", { ...o, id: p.code, status: "Active" }); added++; }
+    else { const miss = propertyMissing({ ...o, id: p.code }); if (miss.length) { incomplete.push(`${p.name} (${p.code}): ${miss.join(", ")}`); return; }
+      DB.upsert("properties", { ...o, id: p.code, status: "Active" }); added++; }
   });
   parsed.entities.forEach(e => {
     const ex = findEntity(e.name);
@@ -412,7 +420,7 @@ function commitYardiPropertyList(parsed) {
     if (!ex.code) { DB.upsert("entities", { ...ex, code: e.code }); codes++; }
   });
   const msgs = [`${updated} properties updated and ${added} added. Vacant area and occupancy were not changed: they will come from units and tenants.`];
-  if (newOnes.length) msgs.push(`Not found in the app, so added without an LLC or fund: ${newOnes.join(", ")}.`);
+  if (incomplete.length) msgs.push(`New properties not added because required fields are missing: ${incomplete.join("; ")}.`);
   if (parsed.entities.length) msgs.push(`${parsed.entities.length} rows were LLC books rather than properties. ${codes} matching entities got their Yardi code.`);
   if (unmatched.length) msgs.push(`These LLCs aren't in Entities yet, so they were left out: ${unmatched.join(", ")}.`);
   return msgs.concat(parsed.notes);
