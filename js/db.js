@@ -232,6 +232,8 @@ const REL = {
   fundsOfProperty: p => p.entityId ? REL.fundsOfEntity(REL.entityOf(p)) : (p.fundIds || []).map(id => DB.get("funds", id)).filter(Boolean),
   fundNames: p => REL.fundsOfProperty(p).map(f => f.name).join(", "),
   unitsOf: pid => DB.where("units", u => u.propertyId === pid),
+  // Placeholder units (created to match the unit count, details not entered yet) are left out of occupancy and leasing.
+  setUpUnitsOf: pid => DB.where("units", u => u.propertyId === pid && !u.placeholder),
   // Unit count shown on property list and profile: unit records when loaded, else the count
   // saved on the property (Yardi "Spaces" / Playbook "# of Units").
   unitCount(p) { const n = REL.unitsOf(p.id).length; return n || (p.spaces != null && p.spaces !== "" ? +p.spaces : null); },
@@ -254,7 +256,7 @@ function daysSince(d) { if (!d) return null; return Math.round((new Date(today()
 /* ---------------- Metrics (shared by dashboard and detail pages) ---------------- */
 const M = {
   propertyStats(p) {
-    const units = REL.unitsOf(p.id);
+    const units = REL.setUpUnitsOf(p.id);
     const area = units.reduce((s, u) => s + (+u.area || 0), 0) || (+p.totalArea || 0);
     const leasedUnits = units.filter(u => u.status === "Leased");
     const leasedArea = leasedUnits.reduce((s, u) => s + (+u.area || 0), 0);

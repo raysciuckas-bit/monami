@@ -316,8 +316,8 @@ FULL.property = id => {
         ${leaseEdit ? `<div style="margin-top:12px;display:flex;gap:8px"><button class="btn" onclick="editLeasingAssign('${esc(id)}')">Assign rep / broker</button><button class="btn" onclick="editListing('${esc(id)}')">Lease / sale listing</button></div>` : ""}`)}</div></div>`;
   } else if (t.cur === "units") {
     body = card("Units", table([
-      { h: "Suite", r: u => `<b>${esc(u.unit)}</b>` }, { h: "Type", r: u => esc(u.type || "") }, { h: "Area (SF)", cls: "r", r: u => num(u.area) },
-      { h: "Status", r: u => statusBadge(u.status) + (u.notAvailable && u.status !== "Leased" ? ` <span class="badge b-gray">Not available</span>` : "") },
+      { h: "Suite / Unit #", r: u => `<b>${esc(u.unit)}</b>` }, { h: "Space type", r: u => esc(u.type || "") }, { h: "Area (SQFT)", cls: "r", r: u => num(u.area) },
+      { h: "Status", r: u => (u.placeholder ? `<span class="badge b-gray">To set up</span>` : statusBadge(u.status)) + (u.notAvailable && u.status !== "Leased" ? ` <span class="badge b-gray">Not available</span>` : "") },
       { h: "Tenant", r: u => { const tn = REL.tenantOfUnit(u); return tn ? nameLink("tenant", tn.id, tn.name) : "—"; } },
       { h: "Monthly Rent", cls: "r", r: u => money(u.monthlyRent) },
       ...(admin ? [{ h: "", r: u => `<span class="link" onclick="event.stopPropagation();editUnit('${esc(id)}','${esc(u.id)}')">Edit</span>` }] : []),
@@ -351,13 +351,15 @@ function editProperty(id) {
     DB.upsert("properties", { ...p, ...v, id: nid }); toast("Property saved");
   });
 }
+const UNIT_TYPES = ["Retail", "Commercial", "Residential"];
 function editUnit(pid, uidv) {
   const u = uidv ? DB.get("units", uidv) : { propertyId: pid, status: "Vacant" };
   openForm(uidv ? "Edit Unit" : "Add Unit", [
-    { k: "unit", label: "Unit / suite number", value: u.unit }, { k: "area", label: "Unit area (SF)", type: "number", value: u.area },
-    { k: "type", label: "Type", value: u.type }, { k: "status", label: "Status", type: "select", options: ["Vacant", "Leased"], value: u.status },
+    { k: "unit", label: "Suite / Unit #", value: u.unit }, { k: "area", label: "Area (SQFT)", type: "number", value: u.area },
+    { k: "type", label: "Space type", type: "select", options: [["", "— Select —"], ...UNIT_TYPES, ...(u.type && !UNIT_TYPES.includes(u.type) ? [u.type] : [])], value: u.type },
+    { k: "status", label: "Status", type: "select", options: ["Vacant", "Leased"], value: u.status || "Vacant" },
     { k: "monthlyRent", label: "Monthly rent", type: "number", value: u.monthlyRent }, { k: "notAvailable", label: "Not available for lease", type: "checkbox", value: u.notAvailable },
-  ], v => { if (!v.unit) { toast("Unit number is required"); return false; } DB.upsert("units", { ...u, ...v, propertyId: pid }); toast("Unit saved"); });
+  ], v => { if (!v.unit) { toast("Unit number is required"); return false; } DB.upsert("units", { ...u, ...v, propertyId: pid, placeholder: false }); toast("Unit saved"); });
 }
 
 /* ======================= TENANTS ======================= */

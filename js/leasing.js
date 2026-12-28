@@ -18,7 +18,7 @@ const listingId = (pipeline, pid, unitKey) => pipeline === "sale" ? `L-sale-${pi
 function leaseSpaces(expiringBy) {
   const out = [];
   DB.all("properties").filter(p => (p.status || "Active") !== "Sold").forEach(p => {
-    const units = REL.unitsOf(p.id);
+    const units = REL.setUpUnitsOf(p.id);
     if (units.length) {
       units.forEach(u => {
         if (u.status !== "Leased") { if (!u.notAvailable) out.push(space("lease", p, u)); return; }
